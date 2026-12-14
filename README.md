@@ -33,7 +33,8 @@ npm run dev
 - Messages en temps réel, envoi de texte, d'images et de fichiers
 - Réception de photos, téléchargement de fichiers
 - Groupes et canaux (lecture seule pour les canaux)
-- Notifications du navigateur, installable comme application (PWA)
+- Notifications du navigateur
+- Application installable (PWA) : bandeau d'installation, ouverture hors ligne, mise à jour en un clic, indicateur « hors ligne »
 - Thème clair/sombre automatique, affichage mobile
 
 ## Prochaines étapes possibles

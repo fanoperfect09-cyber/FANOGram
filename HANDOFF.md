@@ -22,11 +22,12 @@ L'utilisateur n'est pas développeur : il copie des fichiers dans GitHub, Vercel
 
 ```
 index.html, vite.config.js, vercel.json (rewrite SPA), package.json, .env.example, .gitignore
-public/  icon.svg, manifest.webmanifest
+public/  icon.svg, icon-*.png, apple-touch-icon.png, favicon-64.png, manifest.webmanifest, sw.js
 src/
   main.jsx            point d'entrée
   App.jsx             états : loading | config | login | app ; gère le thème
   telegram.js         TOUTE la logique GramJS (client, session, envoi, médias, événements)
+  pwa.js              service worker, installation, mise à jour, état réseau
   bus.js              mini bus d'événements (Messenger -> ChatView : "new", "edit", "delete")
   utils.js            formatage des heures, initiales, couleurs d'avatar, humanError() (erreurs en français)
   emojis.js           réactions rapides + catégories d'emojis
@@ -38,6 +39,7 @@ src/
     ChatView.jsx      une discussion : chargement/pagination, envoi, édition, suppression, transfert, réactions, saut vers un message
     Message.jsx       une bulle : réponse citée, média, réactions, menu d'actions (⋯)
     Composer.jsx      zone de saisie : texte, emojis, fichier, vocal (MediaRecorder), bandeau réponse/édition
+    PwaBanner.jsx     bandeaux installation / mise à jour / hors ligne
     EmojiPicker.jsx, ForwardModal.jsx, Lightbox.jsx, ProfilePanel.jsx, SearchPanel.jsx, Avatar.jsx
 ```
 
@@ -45,12 +47,7 @@ src/
 
 Connexion (téléphone, code, 2FA) · liste des discussions (avatars, non-lus, épinglées en haut) · messages en temps réel · envoi texte/fichiers/photos/vocaux · réponses · modification · suppression (pour tous) · transfert · réactions · copie · pagination vers le haut · recherche dans une discussion avec saut vers le message · profil (bio, pseudo, téléphone, membres) · onglets photos/fichiers/liens · visionneuse photo · lecteur audio/vidéo · « en ligne / vu à… / écrit… » · notifications navigateur · emojis · thème clair/sombre/auto.
 
-**Ajouté ensuite (v3)** : dossiers Telegram (onglets « Toutes » + dossiers créés dans l'app officielle, avec pastilles de non-lus, règles de filtrage dans `src/folders.js`), discussions archivées, menu d'une discussion (clic droit ou appui long : épingler, sourdine, archiver/désarchiver), mise à jour en direct quand les dossiers changent.
-
 ## 5. État réel et limites connues (sois honnête avec l'utilisateur)
-
-- **Dossiers** : ils se lisent et s'affichent, mais **ne se créent/modifient pas encore dans FANOGram** (à faire dans l'app officielle, la synchro est automatique). Seules les 150 discussions les plus récentes sont chargées : un dossier peut paraître incomplet.
-- **Appels voix/vidéo : non faits, volontairement.** Selon https://core.telegram.org/api/calls, un appel 1-à-1 exige un échange de clés Diffie-Hellman (`phone.requestCall` / `acceptCall` / `confirmCall`), puis le moteur **tgcalls** (signalisation `phone.sendSignalingData`, STUN/TURN fournis par Telegram). Il n'existe pas de version JavaScript officielle de tgcalls ; l'implémenter pour qu'elle soit compatible avec les vrais appareils est un gros chantier non vérifiable sans tests réels. Pistes : (a) appels de groupe/« chats vocaux » via `phone.joinGroupCall` (WebRTC, plus accessible), (b) dans l'appli mobile native (étape Capacitor), utiliser un plugin natif basé sur tgcalls/TDLib, (c) appels entre utilisateurs FANOGram uniquement (WebRTC + serveur de signalisation), mais **sans lien avec le vrai réseau d'appels Telegram**.
 
 - **Le code compile**, mais il a été écrit sans test sur un vrai compte Telegram : seul le déploiement de l'utilisateur fait foi. Si l'utilisateur signale un bug, demande-lui le message d'erreur exact ou une capture d'écran de la console du navigateur.
 - Pas de stickers (envoi), pas de GIF, pas de mise en forme du texte (gras/italique/liens cliquables Telegram — seules les URL `http(s)` sont cliquables), pas de sondages, pas d'appels, pas de chats secrets (impossible en MTProto navigateur simple).
@@ -73,10 +70,10 @@ Connexion (téléphone, code, 2FA) · liste des discussions (avatars, non-lus, �
 
 ## 7. Feuille de route proposée (une par une, dans cet ordre)
 
-1. **PWA solide** : service worker (mise en cache des fichiers), icônes PNG 192/512 + maskable, écran d'installation, indicateur « hors ligne ». Prépare le passage à Capacitor.
+1. ✅ **FAIT — PWA solide** : service worker `public/sw.js` (cache de l'interface, réseau d'abord pour la page, cache d'abord pour `/assets/`), icônes PNG 192/512/maskable + Apple, bandeaux installation / mise à jour / hors ligne (`src/pwa.js`, `src/components/PwaBanner.jsx`). Le service worker ne s'active qu'en production (Vercel), pas avec `npm run dev`. Pour publier une nouvelle version du cache, changer `VERSION` dans `public/sw.js`.
 2. **Envoi de médias confortable** : aperçu avant envoi, plusieurs photos à la fois (album), glisser-déposer, coller une image, barre de progression, annulation.
 3. **Texte enrichi** : afficher les entités Telegram (gras, italique, code, liens, @mentions, #hashtags) et permettre de les envoyer (Markdown simple).
-4. **Gestion des discussions** : ~~épingler, sourdine, archiver, affichage des dossiers~~ (FAIT en v3). Reste : nouvelle discussion (recherche globale d'utilisateurs/pseudos), marquer non lu, quitter/supprimer une discussion, créer/modifier/réordonner les dossiers et y ajouter des discussions.
+4. **Gestion des discussions** : nouvelle discussion (recherche d'utilisateurs/pseudos globale), épingler, mettre en sourdine, marquer non lu, archiver, quitter/supprimer une discussion, dossiers.
 5. **Confort de lecture** : séparateurs de date, saut au premier non-lu, bouton « ↓ » avec compteur, brouillons conservés par discussion, aperçu des liens.
 6. **Stickers et GIF** : stickers statiques/vidéo (WebP/WebM), packs de l'utilisateur, GIF enregistrés ; les stickers animés `.tgs` demandent la lib `lottie-web`.
 7. **Groupes** : liste des membres, créer un groupe, ajouter/retirer, droits d'admin simples, lien d'invitation.
@@ -88,4 +85,4 @@ Connexion (téléphone, code, 2FA) · liste des discussions (avatars, non-lus, �
 
 ## 8. Message de démarrage à coller dans la nouvelle IA
 
-> Tu reprends un projet existant : FANOGram, un client Telegram web (React + Vite + GramJS) déjà en ligne sur Vercel. Je te joins le projet complet et ce fichier HANDOFF.md. Lis-le en entier. Je ne suis pas développeur : réponds en français simple et livre à chaque fois un projet complet (zip) que je peux envoyer sur GitHub. Travaille une fonctionnalité à la fois, dans l'ordre de la feuille de route (section 7), et vérifie que `npm run build` passe avant chaque livraison. Commence par la fonctionnalité n°1.
+> Tu reprends un projet existant : FANOGram, un client Telegram web (React + Vite + GramJS) déjà en ligne sur Vercel. Je te joins le projet complet et ce fichier HANDOFF.md. Lis-le en entier. Je ne suis pas développeur : réponds en français simple et livre à chaque fois un projet complet (zip) que je peux envoyer sur GitHub. Travaille une fonctionnalité à la fois, dans l'ordre de la feuille de route (section 7), et vérifie que `npm run build` passe avant chaque livraison. Commence par la première fonctionnalité non cochée (✅) de la feuille de route.
