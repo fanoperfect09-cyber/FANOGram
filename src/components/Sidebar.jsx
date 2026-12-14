@@ -2,7 +2,13 @@ import React, { useMemo, useState } from "react";
 import Avatar from "./Avatar.jsx";
 import { formatTime } from "../utils.js";
 
-export default function Sidebar({ me, dialogs, loading, activeId, onOpen, onLogout }) {
+const THEMES = [
+  { k: "auto", label: "Auto" },
+  { k: "light", label: "Clair" },
+  { k: "dark", label: "Sombre" },
+];
+
+export default function Sidebar({ me, dialogs, loading, activeId, presence, theme, onTheme, onOpen, onLogout }) {
   const [q, setQ] = useState("");
   const [menu, setMenu] = useState(false);
 
@@ -20,42 +26,56 @@ export default function Sidebar({ me, dialogs, loading, activeId, onOpen, onLogo
         <button className="icon-btn" onClick={() => setMenu((m) => !m)} aria-label="Menu">
           ☰
         </button>
-        <input
-          className="search"
-          placeholder="Rechercher"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
+        <input className="search" placeholder="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} />
         {menu && (
-          <div className="menu">
-            <div className="menu-user">{myName || "Mon compte"}</div>
-            <button onClick={onLogout}>Se déconnecter</button>
-          </div>
+          <>
+            <div className="menu-backdrop" onClick={() => setMenu(false)} />
+            <div className="menu">
+              <div className="menu-user">
+                {myName || "Mon compte"}
+                {me?.username && <small>@{me.username}</small>}
+              </div>
+              <div className="menu-label">Thème</div>
+              <div className="seg">
+                {THEMES.map((t) => (
+                  <button key={t.k} className={theme === t.k ? "on" : ""} onClick={() => onTheme(t.k)}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <button className="danger" onClick={onLogout}>
+                Se déconnecter
+              </button>
+            </div>
+          </>
         )}
       </header>
 
       <div className="dialogs">
         {loading && <p className="muted pad">Chargement des discussions…</p>}
         {!loading && !list.length && <p className="muted pad">Aucune discussion.</p>}
-        {list.map((d) => (
-          <button
-            key={d.id}
-            className={`dialog ${activeId === d.id ? "active" : ""}`}
-            onClick={() => onOpen(d)}
-          >
-            <Avatar entity={d.entity} title={d.title} />
-            <div className="dialog-body">
-              <div className="row">
-                <span className="dialog-title">{d.title}</span>
-                <span className="dialog-time">{formatTime(d.date)}</span>
+        {list.map((d) => {
+          const typing = presence.typing[d.id];
+          return (
+            <button
+              key={d.id}
+              className={`dialog ${activeId === d.id ? "active" : ""}`}
+              onClick={() => onOpen(d)}
+            >
+              <Avatar entity={d.entity} title={d.title} />
+              <div className="dialog-body">
+                <div className="row">
+                  <span className="dialog-title">{d.pinned ? "📌 " : ""}{d.title}</span>
+                  <span className="dialog-time">{formatTime(d.date)}</span>
+                </div>
+                <div className="row">
+                  <span className={`dialog-preview ${typing ? "typing" : ""}`}>{typing ? "écrit…" : d.preview}</span>
+                  {d.unread > 0 && <span className="badge">{d.unread > 99 ? "99+" : d.unread}</span>}
+                </div>
               </div>
-              <div className="row">
-                <span className="dialog-preview">{d.preview}</span>
-                {d.unread > 0 && <span className="badge">{d.unread > 99 ? "99+" : d.unread}</span>}
-              </div>
-            </div>
-          </button>
-        ))}
+            </button>
+          );
+        })}
       </div>
     </aside>
   );

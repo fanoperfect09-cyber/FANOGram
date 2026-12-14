@@ -1,6 +1,9 @@
 import { TelegramClient, Api } from "telegram";
 import { StringSession } from "telegram/sessions";
 import { NewMessage } from "telegram/events";
+import { EditedMessage } from "telegram/events/EditedMessage";
+import { DeletedMessage } from "telegram/events/DeletedMessage";
+import { Raw } from "telegram/events/Raw";
 
 const API_ID = Number(import.meta.env.VITE_TG_API_ID);
 const API_HASH = import.meta.env.VITE_TG_API_HASH;
@@ -113,20 +116,135 @@ export function previewOf(m) {
   return "Message";
 }
 
-export async function getMessages(entity, limit = 40) {
+// offsetId : charge les messages plus anciens que cet id (défilement vers le haut)
+export async function getMessages(entity, limit = 40, offsetId = 0) {
   const c = await createClient();
-  const msgs = await c.getMessages(entity, { limit });
-  return msgs.reverse();
+  const opts = { limit };
+  if (offsetId) opts.offsetId = offsetId;
+  const msgs = await c.getMessages(entity, opts);
+  return Array.from(msgs).reverse();
 }
 
-export async function sendText(entity, text) {
+export async function getMessagesByIds(entity, ids) {
   const c = await createClient();
-  return c.sendMessage(entity, { message: text });
+  const msgs = await c.getMessages(entity, { ids });
+  return Array.from(msgs).filter(Boolean);
 }
 
-export async function sendFile(entity, file, caption = "") {
+export async function sendText(entity, text, replyTo) {
   const c = await createClient();
-  return c.sendFile(entity, { file, caption, forceDocument: false });
+  const opts = { message: text };
+  if (replyTo) opts.replyTo = replyTo;
+  return c.sendMessage(entity, opts);
+}
+
+export async function sendFile(entity, file, caption = "", replyTo) {
+  const c = await createClient();
+  const opts = { file, caption, forceDocument: false };
+  if (replyTo) opts.replyTo = replyTo;
+  return c.sendFile(entity, opts);
+}
+
+// Message vocal enregistré avec le micro (Blob audio)
+export async function sendVoice(entity, blob, duration, replyTo) {
+  const c = await createClient();
+  const type = blob.type || "audio/ogg";
+  const ext = type.includes("ogg") ? "ogg" : type.includes("mp4") ? "m4a" : "webm";
+  const file = new File([blob], `vocal.${ext}`, { type });
+  const opts = {
+    file,
+    voiceNote: true,
+    forceDocument: false,
+    attributes: [new Api.DocumentAttributeAudio({ voice: true, duration: Math.max(1, Math.round(duration)) })],
+  };
+  if (replyTo) opts.replyTo = replyTo;
+  return c.sendFile(entity, opts);
+}
+
+export async function editMessage(entity, id, text) {
+  const c = await createClient();
+  return c.editMessage(entity, { message: id, text });
+}
+
+export async function deleteMessages(entity, ids) {
+  const c = await createClient();
+  return c.deleteMessages(entity, ids, { revoke: true });
+}
+
+export async function forwardMessage(toEntity, fromEntity, id) {
+  const c = await createClient();
+  return c.forwardMessages(toEntity, { messages: [id], fromPeer: fromEntity });
+}
+
+// emoji = "" pour retirer sa réaction
+export async function sendReaction(entity, msgId, emoji) {
+  const c = await createClient();
+  await c.invoke(
+    new Api.messages.SendReaction({
+      peer: entity,
+      msgId,
+      reaction: emoji ? [new Api.ReactionEmoji({ emoticon: emoji })] : [],
+    })
+  );
+}
+
+// Recherche dans une discussion, ou liste de médias (kind = photos | files | links)
+export async function searchMessages(entity, { query = "", kind = "", limit = 40, offsetId = 0 } = {}) {
+  const c = await createClient();
+  const opts = { limit };
+  if (query) opts.search = query;
+  if (offsetId) opts.offsetId = offsetId;
+  if (kind === "photos") opts.filter = new Api.InputMessagesFilterPhotos();
+  if (kind === "files") opts.filter = new Api.InputMessagesFilterDocument();
+  if (kind === "voice") opts.filter = new Api.InputMessagesFilterVoice();
+  if (kind === "links") opts.filter = new Api.InputMessagesFilterUrl();
+  const msgs = await c.getMessages(entity, opts);
+  return Array.from(msgs);
+}
+
+// Infos de profil : bio, pseudo, téléphone, nombre de membres
+export async function getProfileInfo(entity) {
+  const c = await createClient();
+  const info = { about: "", username: entity.username || "", phone: entity.phone || "", members: null };
+  try {
+    if (entity.className === "User") {
+      const r = await c.invoke(new Api.users.GetFullUser({ id: entity }));
+      info.about = r.fullUser?.about || "";
+    } else if (entity.className === "Channel") {
+      const r = await c.invoke(new Api.channels.GetFullChannel({ channel: entity }));
+      info.about = r.fullChat?.about || "";
+      info.members = r.fullChat?.participantsCount ?? null;
+    } else if (entity.className === "Chat") {
+      const r = await c.invoke(new Api.messages.GetFullChat({ chatId: entity.id }));
+      info.about = r.fullChat?.about || "";
+      info.members = r.fullChat?.participants?.participants?.length ?? entity.participantsCount ?? null;
+    }
+  } catch {}
+  return info;
+}
+
+// Texte de statut d'un utilisateur : "en ligne", "vu à 14:32"...
+export function statusText(status) {
+  if (!status) return "";
+  switch (status.className) {
+    case "UserStatusOnline":
+      return "en ligne";
+    case "UserStatusOffline": {
+      const d = new Date(status.wasOnline * 1000);
+      const same = d.toDateString() === new Date().toDateString();
+      return same
+        ? `vu à ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`
+        : `vu le ${d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}`;
+    }
+    case "UserStatusRecently":
+      return "vu récemment";
+    case "UserStatusLastWeek":
+      return "vu cette semaine";
+    case "UserStatusLastMonth":
+      return "vu ce mois-ci";
+    default:
+      return "";
+  }
 }
 
 export async function markRead(entity) {
@@ -179,11 +297,70 @@ export async function downloadFile(message) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// Télécharge le média complet (photo en grand, audio, vidéo) et renvoie une URL lisible par le navigateur
+const fullCache = new Map();
+export async function loadFullMedia(message) {
+  const key = `full_${message.chatId}_${message.id}`;
+  if (fullCache.has(key)) return fullCache.get(key);
+  const c = await createClient();
+  const buf = await c.downloadMedia(message);
+  if (!buf || !buf.length) return null;
+  const type = message.photo ? "image/jpeg" : message.file?.mimeType || "application/octet-stream";
+  const url = URL.createObjectURL(new Blob([buf], { type }));
+  fullCache.set(key, url);
+  return url;
+}
+
 // Écoute des nouveaux messages en temps réel
 export async function onNewMessage(handler) {
   const c = await createClient();
   const wrapped = (event) => handler(event.message);
   const ev = new NewMessage({});
+  c.addEventHandler(wrapped, ev);
+  return () => c.removeEventHandler(wrapped, ev);
+}
+
+export async function onEditedMessage(handler) {
+  const c = await createClient();
+  const wrapped = (event) => event.message && handler(event.message);
+  const ev = new EditedMessage({});
+  c.addEventHandler(wrapped, ev);
+  return () => c.removeEventHandler(wrapped, ev);
+}
+
+// handler({ ids, chatId })  (chatId peut être absent pour les discussions privées)
+export async function onDeletedMessages(handler) {
+  const c = await createClient();
+  const wrapped = (event) => {
+    let chatId = null;
+    try {
+      if (event.chatId !== undefined && event.chatId !== null) chatId = String(event.chatId);
+    } catch {}
+    handler({ ids: event.deletedIds || [], chatId });
+  };
+  const ev = new DeletedMessage({});
+  c.addEventHandler(wrapped, ev);
+  return () => c.removeEventHandler(wrapped, ev);
+}
+
+// Mises à jour brutes : "en train d'écrire" et statut en ligne.
+// handler({ type: "typing" | "status", chatId, userId, status })
+export async function onPresence(handler) {
+  const c = await createClient();
+  const wrapped = (update) => {
+    const cn = update?.className;
+    if (cn === "UpdateUserTyping") {
+      const isTyping = update.action?.className === "SendMessageTypingAction";
+      handler({ type: "typing", chatId: String(update.userId), userId: String(update.userId), on: isTyping });
+    } else if (cn === "UpdateChatUserTyping") {
+      handler({ type: "typing", chatId: `-${update.chatId}`, userId: String(update.fromId?.userId ?? ""), on: true });
+    } else if (cn === "UpdateChannelUserTyping") {
+      handler({ type: "typing", chatId: `-100${update.channelId}`, userId: String(update.fromId?.userId ?? ""), on: true });
+    } else if (cn === "UpdateUserStatus") {
+      handler({ type: "status", userId: String(update.userId), status: update.status });
+    }
+  };
+  const ev = new Raw({});
   c.addEventHandler(wrapped, ev);
   return () => c.removeEventHandler(wrapped, ev);
 }

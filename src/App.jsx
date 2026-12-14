@@ -3,8 +3,26 @@ import { configOk, isAuthorized, logout } from "./telegram.js";
 import Login from "./components/Login.jsx";
 import Messenger from "./components/Messenger.jsx";
 
+function readTheme() {
+  try {
+    return localStorage.getItem("fanogram.theme") || "auto";
+  } catch {
+    return "auto";
+  }
+}
+
 export default function App() {
   const [state, setState] = useState("loading"); // loading | login | app | config
+  const [theme, setTheme] = useState(readTheme);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "auto") root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", theme);
+    try {
+      localStorage.setItem("fanogram.theme", theme);
+    } catch {}
+  }, [theme]);
 
   useEffect(() => {
     if (!configOk) {
@@ -41,6 +59,8 @@ export default function App() {
 
   return (
     <Messenger
+      theme={theme}
+      onTheme={setTheme}
       onLogout={async () => {
         await logout();
         setState("login");

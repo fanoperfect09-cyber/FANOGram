@@ -1,0 +1,156 @@
+import React, { useEffect, useRef, useState } from "react";
+import EmojiPicker from "./EmojiPicker.jsx";
+
+function pickMime() {
+  const opts = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/mp4"];
+  return opts.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
+}
+
+export default function Composer({ replyTo, editing, onCancel, onSendText, onSendFile, onSendVoice, onEdit, busy }) {
+  const [text, setText] = useState("");
+  const [emoji, setEmoji] = useState(false);
+  const [rec, setRec] = useState(null); // { seconds }
+  const fileRef = useRef(null);
+  const inputRef = useRef(null);
+  const recRef = useRef({ mr: null, chunks: [], start: 0, timer: null, cancelled: false });
+
+  useEffect(() => {
+    if (editing) {
+      setText(editing.message || "");
+      inputRef.current?.focus();
+    }
+  }, [editing?.id]);
+
+  useEffect(() => {
+    if (replyTo) inputRef.current?.focus();
+  }, [replyTo?.id]);
+
+  async function submit(e) {
+    e?.preventDefault();
+    const t = text.trim();
+    if (!t || busy) return;
+    if (editing) {
+      await onEdit(editing, t);
+    } else {
+      await onSendText(t);
+    }
+    setText("");
+    setEmoji(false);
+  }
+
+  async function onFile(e) {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    await onSendFile(f, text.trim());
+    setText("");
+  }
+
+  function onKey(e) {
+    if (e.key === "Enter" && !e.shiftKey && window.innerWidth > 760) submit(e);
+    if (e.key === "Escape") onCancel();
+  }
+
+  async function startRec() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = pickMime();
+      const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      const r = recRef.current;
+      r.mr = mr;
+      r.chunks = [];
+      r.cancelled = false;
+      r.start = Date.now();
+      mr.ondataavailable = (ev) => ev.data.size && r.chunks.push(ev.data);
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        clearInterval(r.timer);
+        const seconds = (Date.now() - r.start) / 1000;
+        setRec(null);
+        if (r.cancelled || seconds < 0.7) return;
+        await onSendVoice(new Blob(r.chunks, { type: mr.mimeType || mime || "audio/webm" }), seconds);
+      };
+      mr.start();
+      setRec({ seconds: 0 });
+      r.timer = setInterval(() => setRec({ seconds: Math.floor((Date.now() - r.start) / 1000) }), 500);
+    } catch {
+      alert("Impossible d'accéder au micro. Autorisez-le dans votre navigateur.");
+    }
+  }
+
+  function stopRec(cancel) {
+    const r = recRef.current;
+    r.cancelled = cancel;
+    if (r.mr && r.mr.state !== "inactive") r.mr.stop();
+  }
+
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+  if (rec) {
+    return (
+      <div className="composer recording">
+        <button type="button" className="icon-btn" onClick={() => stopRec(true)} aria-label="Annuler">
+          🗑️
+        </button>
+        <span className="rec-dot" />
+        <span className="rec-time">{mmss(rec.seconds)}</span>
+        <span className="muted grow">Enregistrement…</span>
+        <button type="button" className="send" onClick={() => stopRec(false)} aria-label="Envoyer le vocal">
+          ➤
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="composer-wrap">
+      {(replyTo || editing) && (
+        <div className="composer-banner">
+          <div className="banner-text">
+            <b>{editing ? "Modifier le message" : `Répondre à ${replyTo.senderName || ""}`}</b>
+            <span>{(editing || replyTo).message || "Média"}</span>
+          </div>
+          <button type="button" className="icon-btn" onClick={onCancel} aria-label="Fermer">
+            ✕
+          </button>
+        </div>
+      )}
+      {emoji && (
+        <EmojiPicker
+          onPick={(e) => {
+            setText((t) => t + e);
+            inputRef.current?.focus();
+          }}
+        />
+      )}
+      <form className="composer" onSubmit={submit}>
+        <input type="file" ref={fileRef} onChange={onFile} hidden />
+        <button type="button" className="icon-btn" onClick={() => setEmoji((v) => !v)} aria-label="Emojis">
+          😊
+        </button>
+        {!editing && (
+          <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} aria-label="Joindre un fichier">
+            📎
+          </button>
+        )}
+        <textarea
+          ref={inputRef}
+          rows={1}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKey}
+          placeholder="Écrire un message…"
+        />
+        {text.trim() || editing ? (
+          <button className="send" disabled={busy || !text.trim()} aria-label="Envoyer">
+            {editing ? "✓" : "➤"}
+          </button>
+        ) : (
+          <button type="button" className="send mic" onClick={startRec} aria-label="Message vocal">
+            🎤
+          </button>
+        )}
+      </form>
+    </div>
+  );
+}
