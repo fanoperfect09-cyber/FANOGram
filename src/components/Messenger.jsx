@@ -1,19 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   getDialogs,
-  getFolders,
   getMe,
   onDeletedMessages,
   onEditedMessage,
   onNewMessage,
   onPresence,
   previewOf,
-  setArchived,
-  setMuted,
-  setPinned,
 } from "../telegram.js";
 import { emit } from "../bus.js";
-import { humanError } from "../utils.js";
 import Sidebar from "./Sidebar.jsx";
 import ChatView from "./ChatView.jsx";
 
@@ -23,66 +18,22 @@ export default function Messenger({ onLogout, theme, onTheme }) {
   const [active, setActive] = useState(null);
   const [loading, setLoading] = useState(true);
   const [presence, setPresence] = useState({ typing: {}, statuses: {} });
-  const [folders, setFolders] = useState([]);
-  const [archived, setArchivedList] = useState(null); // null = pas encore chargé
-  const [toast, setToast] = useState("");
   const activeRef = useRef(null);
   const typingTimers = useRef({});
-  const archivedLoaded = useRef(false);
 
   activeRef.current = active;
 
   const refresh = useCallback(async () => {
     try {
-      setDialogs(await getDialogs(150));
+      setDialogs(await getDialogs(100));
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const loadFolders = useCallback(() => {
-    getFolders().then(setFolders).catch(() => {});
-  }, []);
-
-  const loadArchive = useCallback(async () => {
-    archivedLoaded.current = true;
-    try {
-      setArchivedList(await getDialogs(100, 1));
-    } catch {
-      setArchivedList([]);
-    }
-  }, []);
-
-  function showToast(t) {
-    setToast(t);
-    setTimeout(() => setToast(""), 3000);
-  }
-
-  // Actions du menu d'une discussion : pin | mute | archive
-  const onAction = useCallback(
-    async (d, action) => {
-      try {
-        if (action === "pin") await setPinned(d.entity, !d.pinned);
-        if (action === "mute") await setMuted(d.entity, !d.muted);
-        if (action === "archive") {
-          const toArchive = !d.archivedNow;
-          await setArchived(d.entity, toArchive);
-          if (toArchive && activeRef.current?.id === d.id) setActive(null);
-          showToast(toArchive ? "Discussion archivée" : "Discussion désarchivée");
-        }
-      } catch (e) {
-        showToast(humanError(e));
-      }
-      await refresh();
-      if (archivedLoaded.current) await loadArchive();
-    },
-    [refresh, loadArchive]
-  );
-
   useEffect(() => {
     getMe().then(setMe).catch(() => {});
     refresh();
-    loadFolders();
     const offs = [];
     let dead = false;
     const add = (p) => p.then((off) => (dead ? off() : offs.push(off)));
@@ -133,10 +84,6 @@ export default function Messenger({ onLogout, theme, onTheme }) {
       onPresence((ev) => {
         if (ev.type === "status") {
           setPresence((p) => ({ ...p, statuses: { ...p.statuses, [ev.userId]: ev.status } }));
-        } else if (ev.type === "folders") {
-          loadFolders();
-          refresh();
-          if (archivedLoaded.current) loadArchive();
         } else if (ev.type === "typing") {
           clearTimeout(typingTimers.current[ev.chatId]);
           setPresence((p) => ({ ...p, typing: { ...p.typing, [ev.chatId]: ev.on } }));
@@ -155,7 +102,7 @@ export default function Messenger({ onLogout, theme, onTheme }) {
       dead = true;
       offs.forEach((o) => o());
     };
-  }, [refresh, loadFolders, loadArchive]);
+  }, [refresh]);
 
   const open = (d) => {
     setActive(d);
@@ -174,12 +121,7 @@ export default function Messenger({ onLogout, theme, onTheme }) {
         onTheme={onTheme}
         onOpen={open}
         onLogout={onLogout}
-        folders={folders}
-        archived={archived}
-        onLoadArchive={loadArchive}
-        onAction={onAction}
       />
-      {toast && <div className="toast">{toast}</div>}
       <main className="main">
         {active ? (
           <ChatView

@@ -36,8 +36,6 @@ export function humanError(e) {
     PHONE_CODE_EXPIRED: "Le code a expiré, redemandez-en un.",
     PASSWORD_HASH_INVALID: "Mot de passe incorrect.",
     PHONE_NUMBER_FLOOD: "Trop de tentatives. Réessayez plus tard.",
-    PINNED_DIALOGS_TOO_MUCH: "Trop de discussions épinglées (5 maximum sans Telegram Premium).",
-    FOLDER_ID_INVALID: "Action impossible sur ce dossier.",
     API_ID_INVALID: "API ID / API Hash invalides : vérifiez vos variables d'environnement.",
   };
   for (const k of Object.keys(map)) if (m.includes(k)) return map[k];

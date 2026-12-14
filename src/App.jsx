@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { configOk, isAuthorized, logout } from "./telegram.js";
 import Login from "./components/Login.jsx";
 import Messenger from "./components/Messenger.jsx";
+import PwaBanner from "./components/PwaBanner.jsx";
 
 function readTheme() {
   try {
@@ -12,6 +13,15 @@ function readTheme() {
 }
 
 export default function App() {
+  return (
+    <>
+      <AppInner />
+      <PwaBanner />
+    </>
+  );
+}
+
+function AppInner() {
   const [state, setState] = useState("loading"); // loading | login | app | config
   const [theme, setTheme] = useState(readTheme);
 
