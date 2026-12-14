@@ -312,3 +312,28 @@ a.file { text-decoration: none; }
   .ctx { position: fixed; left: 50% !important; right: auto !important; top: 50%; transform: translate(-50%, -50%); width: 260px; }
   .more { opacity: .7; }
 }
+
+/* ===== Dossiers, archives, menu de discussion ===== */
+.folder-tabs { display: flex; gap: 2px; overflow-x: auto; border-bottom: 1px solid var(--line); padding: 0 6px; scrollbar-width: none; flex-shrink: 0; }
+.folder-tabs::-webkit-scrollbar { display: none; }
+.folder-tabs button { flex-shrink: 0; background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.folder-tabs button.on { color: var(--blue); border-color: var(--blue); }
+.tab-badge { margin-left: 6px; background: var(--blue); color: #fff; border-radius: 10px; font-size: 11px; padding: 1px 6px; }
+.dialog-wrap { position: relative; }
+.dialog-more { position: absolute; right: 6px; bottom: 6px; background: var(--panel); border: 0; border-radius: 6px; color: var(--muted); padding: 0 8px; line-height: 20px; opacity: 0; }
+.dialog-wrap:hover .dialog-more { opacity: 1; }
+@media (hover: none) { .dialog-more { display: none; } }
+.dialog-more:hover { color: var(--text); }
+.archive-row { color: var(--muted); }
+.archive-ico { width: 48px; height: 48px; border-radius: 50%; background: var(--panel); display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; }
+.archive-row .dialog-title { flex: 1; color: var(--text); }
+.badge.muted-badge { background: var(--muted); }
+.dsheet {
+  position: fixed; z-index: 60; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(300px, 90vw);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.3); overflow: hidden;
+}
+.menu-backdrop { z-index: 55; }
+.dsheet-title { padding: 12px 16px; font-weight: 600; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dsheet button { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); padding: 13px 16px; }
+.dsheet button:hover { background: var(--panel); }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #222; color: #fff; padding: 10px 18px; border-radius: 20px; z-index: 80; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.3); }

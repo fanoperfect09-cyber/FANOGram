@@ -89,9 +89,10 @@ export async function getMe() {
   return c.getMe();
 }
 
-export async function getDialogs(limit = 50) {
+// folder = 1 pour les discussions archivées, sinon la liste principale
+export async function getDialogs(limit = 50, folder = 0) {
   const c = await createClient();
-  const dialogs = await c.getDialogs({ limit });
+  const dialogs = await c.getDialogs(folder ? { limit, folder } : { limit });
   return dialogs.map((d) => ({
     id: String(d.id),
     entity: d.entity,
@@ -102,7 +103,77 @@ export async function getDialogs(limit = 50) {
     preview: previewOf(d.message),
     isGroup: d.isGroup,
     isChannel: d.isChannel,
+    isUser: d.isUser,
+    isBot: Boolean(d.entity?.bot),
+    isContact: Boolean(d.entity?.contact),
+    muted: (d.dialog?.notifySettings?.muteUntil || 0) > Date.now() / 1000,
   }));
+}
+
+// --- Dossiers (comme dans Telegram) ---
+function peerKey(p) {
+  if (!p) return null;
+  if (p.userId !== undefined) return String(p.userId);
+  if (p.chatId !== undefined) return `-${p.chatId}`;
+  if (p.channelId !== undefined) return `-100${p.channelId}`;
+  return null;
+}
+
+export async function getFolders() {
+  const c = await createClient();
+  const r = await c.invoke(new Api.messages.GetDialogFilters());
+  const list = Array.isArray(r) ? r : r.filters || [];
+  const keys = (arr) => (arr || []).map(peerKey).filter(Boolean);
+  return list
+    .filter((f) => f.className === "DialogFilter" || f.className === "DialogFilterChatlist")
+    .map((f) => ({
+      id: f.id,
+      title: typeof f.title === "string" ? f.title : f.title?.text || "Dossier",
+      emoticon: f.emoticon || "",
+      contacts: !!f.contacts,
+      nonContacts: !!f.nonContacts,
+      groups: !!f.groups,
+      broadcasts: !!f.broadcasts,
+      bots: !!f.bots,
+      excludeMuted: !!f.excludeMuted,
+      excludeRead: !!f.excludeRead,
+      include: keys(f.includePeers),
+      exclude: keys(f.excludePeers),
+      pinned: keys(f.pinnedPeers),
+    }));
+}
+
+// --- Actions sur une discussion ---
+async function inputPeerOf(entity) {
+  const c = await createClient();
+  return c.getInputEntity(entity);
+}
+
+export async function setPinned(entity, pinned) {
+  const c = await createClient();
+  const peer = await inputPeerOf(entity);
+  await c.invoke(new Api.messages.ToggleDialogPin({ peer: new Api.InputDialogPeer({ peer }), pinned }));
+}
+
+export async function setMuted(entity, muted) {
+  const c = await createClient();
+  const peer = await inputPeerOf(entity);
+  await c.invoke(
+    new Api.account.UpdateNotifySettings({
+      peer: new Api.InputNotifyPeer({ peer }),
+      settings: new Api.InputPeerNotifySettings({ muteUntil: muted ? 2147483647 : 0 }),
+    })
+  );
+}
+
+export async function setArchived(entity, archived) {
+  const c = await createClient();
+  const peer = await inputPeerOf(entity);
+  await c.invoke(
+    new Api.folders.EditPeerFolders({
+      folderPeers: [new Api.InputFolderPeer({ peer, folderId: archived ? 1 : 0 })],
+    })
+  );
 }
 
 export function previewOf(m) {
@@ -358,6 +429,15 @@ export async function onPresence(handler) {
       handler({ type: "typing", chatId: `-100${update.channelId}`, userId: String(update.fromId?.userId ?? ""), on: true });
     } else if (cn === "UpdateUserStatus") {
       handler({ type: "status", userId: String(update.userId), status: update.status });
+    } else if (
+      cn === "UpdateDialogFilter" ||
+      cn === "UpdateDialogFilters" ||
+      cn === "UpdateDialogFilterOrder" ||
+      cn === "UpdateFolderPeers" ||
+      cn === "UpdateDialogPinned" ||
+      cn === "UpdatePinnedDialogs"
+    ) {
+      handler({ type: "folders" });
     }
   };
   const ev = new Raw({});
