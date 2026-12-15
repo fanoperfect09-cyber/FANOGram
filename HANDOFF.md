@@ -108,14 +108,6 @@ Connexion (téléphone, code, 2FA) · liste des discussions (avatars, non-lus, �
 11. **Paramètres** : notifications, taille du texte, langue.
 12. **Application mobile** : Capacitor (Android d'abord), notifications natives, icône et écran de démarrage.
 
-## 8. Avancement étape 7 (branche de travail locale)
-
-- Ajout de fonctions GramJS pour lister les membres, inviter des contacts, retirer un membre, modifier les droits d'administration et générer un lien d'invitation.
-- Ajout d'un onglet « Membres » dans le panneau Informations des groupes. Les actions sont affichées selon les droits Telegram renvoyés pour le compte connecté.
-- L'expulsion d'un membre de supergroupe applique puis retire immédiatement l'interdiction Telegram afin de ne pas laisser la personne bannie.
-- Vocal : le type MIME réel du Blob est conservé, le fichier est nommé selon son format, l'envoi est limité à un worker et une note vocale en échec reste disponible pour une nouvelle tentative.
-- Vérification syntaxique JSX/JavaScript : aucune erreur de parsing détectée. Le build Vite n'a pas pu être lancé dans l'environnement de préparation, car le registre npm n'était pas accessible et les dépendances ne sont pas présentes. Tests sur un vrai compte Telegram encore nécessaires.
-
 ## 8. Message de démarrage à coller dans la nouvelle IA
 
 > Tu reprends un projet existant : FANOGram, un client Telegram web (React + Vite + GramJS) déjà en ligne sur Vercel. Je te joins le projet complet et ce fichier HANDOFF.md. Lis-le en entier. Je ne suis pas développeur : réponds en français simple et livre à chaque fois un projet complet (zip) que je peux envoyer sur GitHub. Travaille une fonctionnalité à la fois, dans l'ordre de la feuille de route (section 7), et vérifie que `npm run build` passe avant chaque livraison. Commence par la fonctionnalité n°1.
