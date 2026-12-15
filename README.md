@@ -31,8 +31,12 @@ npm run dev
 - Connexion par numéro, code et mot de passe 2FA
 - Liste des discussions avec photos de profil et compteurs de non-lus
 - Messages en temps réel, envoi de texte, d'images et de fichiers
-- Réception de photos, téléchargement de fichiers
+- Gestion des discussions : épingler, sourdine, lu/non lu, archiver, dossiers, quitter/supprimer, nouvelle discussion et recherche mondiale
+- Texte enrichi : gras, italique, barré, code, spoiler, liens, citations, @mentions, #hashtags (affichage et envoi)
+- Envoi de plusieurs photos/vidéos/fichiers à la fois (albums), aperçu avant envoi, glisser-déposer, coller une image, progression et annulation
+- Réception de photos (albums regroupés), téléchargement de fichiers
 - Groupes et canaux (lecture seule pour les canaux)
+- Texte enrichi : gras, italique, barré, code, spoiler, liens, mentions, hashtags (affichage et envoi)
 - Notifications du navigateur
 - Application installable (PWA) : bandeau d'installation, ouverture hors ligne, mise à jour en un clic, indicateur « hors ligne »
 - Thème clair/sombre automatique, affichage mobile

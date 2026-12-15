@@ -27,6 +27,9 @@ src/
   main.jsx            point d'entrée
   App.jsx             états : loading | config | login | app ; gère le thème
   telegram.js         TOUTE la logique GramJS (client, session, envoi, médias, événements)
+  richtext.js         Markdown simple <-> entités Telegram (gras, liens, code…)
+  richtext.js         Markdown simple <-> entités Telegram (envoi, modification)
+  folders.js          appartenance d'une discussion à un dossier (pur calcul)
   pwa.js              service worker, installation, mise à jour, état réseau
   bus.js              mini bus d'événements (Messenger -> ChatView : "new", "edit", "delete")
   utils.js            formatage des heures, initiales, couleurs d'avatar, humanError() (erreurs en français)
@@ -39,6 +42,9 @@ src/
     ChatView.jsx      une discussion : chargement/pagination, envoi, édition, suppression, transfert, réactions, saut vers un message
     Message.jsx       une bulle : réponse citée, média, réactions, menu d'actions (⋯)
     Composer.jsx      zone de saisie : texte, emojis, fichier, vocal (MediaRecorder), bandeau réponse/édition
+    MediaPreview.jsx  aperçu avant envoi (fichiers, légende, sans compression)
+    DialogSheet.jsx   menu d'actions d'une discussion
+    NewChatModal.jsx  nouvelle discussion (contacts + recherche mondiale)
     PwaBanner.jsx     bandeaux installation / mise à jour / hors ligne
     EmojiPicker.jsx, ForwardModal.jsx, Lightbox.jsx, ProfilePanel.jsx, SearchPanel.jsx, Avatar.jsx
 ```
@@ -71,9 +77,9 @@ Connexion (téléphone, code, 2FA) · liste des discussions (avatars, non-lus, �
 ## 7. Feuille de route proposée (une par une, dans cet ordre)
 
 1. ✅ **FAIT — PWA solide** : service worker `public/sw.js` (cache de l'interface, réseau d'abord pour la page, cache d'abord pour `/assets/`), icônes PNG 192/512/maskable + Apple, bandeaux installation / mise à jour / hors ligne (`src/pwa.js`, `src/components/PwaBanner.jsx`). Le service worker ne s'active qu'en production (Vercel), pas avec `npm run dev`. Pour publier une nouvelle version du cache, changer `VERSION` dans `public/sw.js`.
-2. **Envoi de médias confortable** : aperçu avant envoi, plusieurs photos à la fois (album), glisser-déposer, coller une image, barre de progression, annulation.
-3. **Texte enrichi** : afficher les entités Telegram (gras, italique, code, liens, @mentions, #hashtags) et permettre de les envoyer (Markdown simple).
-4. **Gestion des discussions** : nouvelle discussion (recherche d'utilisateurs/pseudos globale), épingler, mettre en sourdine, marquer non lu, archiver, quitter/supprimer une discussion, dossiers.
+2. ✅ **FAIT — Envoi de médias confortable** : `sendFiles()` dans `telegram.js` (albums de 10 max, documents séparés, option « sans compression », progression, annulation via `control.canceled`), aperçu `MediaPreview.jsx` (retirer/ajouter des fichiers, légende), glisser-déposer et collage d'image (Composer/ChatView), barre de progression avec bouton Annuler, albums regroupés dans une seule bulle (`groupAlbums` dans ChatView, prop `album` de Message). `sendFile()` reste exporté mais n'est plus utilisé par l'interface.
+3. ✅ **FAIT — Texte enrichi** : `src/richtext.js` (Markdown simple ↔ entités : `**gras**`, `__italique__`, `~~barré~~`, `||spoiler||`, `` `code` ``, ```` ```bloc``` ````, `[texte](https://lien)`), affichage complet des entités dans `Message.jsx` (`RichText` : gras, italique, souligné, barré, code, bloc, citation, spoiler, liens, @mentions, #hashtags qui lancent la recherche, /commandes qui s'envoient, e-mails, téléphones). Barre « Aa » et raccourcis (Ctrl+B/I/K, Ctrl+Maj+X/M/P) dans `Composer.jsx`. La modification d'un message conserve sa mise en forme. Sécurité : seuls les liens http(s)/mailto/tel sont cliquables, confirmation si le texte du lien ne correspond pas à sa vraie destination. Limites : pas d'emojis personnalisés ; une URL contenant « + » dans une légende d'album peut perdre son lien (comportement de GramJS) ; les @mentions ouvrent t.me dans un nouvel onglet en attendant l'étape 4.
+4. ✅ **FAIT — Gestion des discussions** : menu d'actions par discussion (clic droit, appui long, bouton ⋯) dans `DialogSheet.jsx` : épingler, sourdine (1 h / 8 h / 2 j / toujours), lu / non lu, archiver, dossiers, quitter / supprimer (avec « aussi pour l'autre personne »). Archives (`Sidebar.jsx`, ligne « Discussions archivées »), onglets de dossiers Telegram existants (calcul local dans `src/folders.js`), création d'un dossier et ajout/retrait d'une discussion, nouvelle discussion (`NewChatModal.jsx` : contacts + recherche mondiale par nom ou @pseudo, aussi dans la barre de recherche), @mention cliquable qui ouvre la discussion dans l'application. Fonctions ajoutées dans `telegram.js` : `pinDialog`, `muteDialog`, `markUnread`, `archiveDialog`, `leaveDialog`, `getContacts`, `searchPeople`, `resolveUsername`, `getFolders`, `setChatInFolder`, `createFolder`, `deleteFolder`, `dialogFromEntity`. `getDialogs` renvoie en plus `muted`, `archived`, `unreadMark`, `isUser`, `isBot`, `isContact`, `isBroadcast`. Les notifications ne sonnent pas pour les discussions en sourdine. Correction : les supergroupes n'étaient pas considérés comme des groupes (écriture bloquée, libellé « Canal »). Limites : non testé sur un vrai compte ; pas de renommage/suppression de dossier dans l'interface (`deleteFolder` existe mais n'est pas branché) ; 100 discussions principales + 100 archivées chargées ; les changements faits sur un autre appareil n'arrivent qu'au retour sur l'onglet (après 1 min) ; limites Telegram (5 épingles gratuites, nombre de dossiers) renvoyées en français.
 5. **Confort de lecture** : séparateurs de date, saut au premier non-lu, bouton « ↓ » avec compteur, brouillons conservés par discussion, aperçu des liens.
 6. **Stickers et GIF** : stickers statiques/vidéo (WebP/WebM), packs de l'utilisateur, GIF enregistrés ; les stickers animés `.tgs` demandent la lib `lottie-web`.
 7. **Groupes** : liste des membres, créer un groupe, ajouter/retirer, droits d'admin simples, lien d'invitation.
