@@ -16,6 +16,31 @@ export function formatClock(unixSeconds) {
   });
 }
 
+export function ago(unixSeconds) {
+  const s = Math.max(0, Date.now() / 1000 - unixSeconds);
+  if (s < 60) return "à l'instant";
+  if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
+  if (s < 86400) return `il y a ${Math.floor(s / 3600)} h`;
+  return formatTime(unixSeconds);
+}
+
+// Libellé d'un séparateur de date : Aujourd'hui, Hier, lundi, 12 décembre…
+export function dayLabel(unixSeconds) {
+  const d = new Date(unixSeconds * 1000);
+  const now = new Date();
+  const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  const diff = Math.round((startOf(now) - startOf(d)) / 86400000);
+  if (diff === 0) return "Aujourd'hui";
+  if (diff === 1) return "Hier";
+  if (diff > 1 && diff < 7) {
+    const w = d.toLocaleDateString("fr-FR", { weekday: "long" });
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }
+  const opts = { day: "numeric", month: "long" };
+  if (d.getFullYear() !== now.getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString("fr-FR", opts);
+}
+
 export function initials(name = "") {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "?";
@@ -28,8 +53,6 @@ export function colorFor(id) {
   return COLORS[n % COLORS.length];
 }
 
-export const isCanceled = (e) => /USER_CANCELED/.test(e?.message || String(e));
-
 export function humanError(e) {
   const m = e?.errorMessage || e?.message || String(e);
   const map = {
@@ -38,22 +61,21 @@ export function humanError(e) {
     PHONE_CODE_EXPIRED: "Le code a expiré, redemandez-en un.",
     PASSWORD_HASH_INVALID: "Mot de passe incorrect.",
     PHONE_NUMBER_FLOOD: "Trop de tentatives. Réessayez plus tard.",
-    PINNED_DIALOGS_TOO_MUCH: "Trop de discussions épinglées : désépinglez-en une d'abord.",
-    FILTERS_TOO_MUCH: "Nombre maximal de dossiers atteint.",
-    FILTER_TITLE_EMPTY: "Donnez un nom au dossier.",
-    FILTER_ID_INVALID: "Ce dossier n'existe plus.",
-    USERNAME_NOT_OCCUPIED: "Ce pseudo n'existe pas.",
-    USERNAME_INVALID: "Pseudo invalide.",
-    CHANNEL_PRIVATE: "Cette discussion est privée ou inaccessible.",
-    PEER_ID_INVALID: "Discussion introuvable.",
-    USER_CANCELED: "Envoi annulé.",
-    FILE_PARTS_INVALID: "Ce fichier est trop volumineux ou invalide.",
-    MEDIA_EMPTY: "Ce fichier est vide ou illisible.",
-    PHOTO_INVALID_DIMENSIONS: "Dimensions de photo invalides : envoyez-la « sans compression ».",
+    USERNAME_OCCUPIED: "Ce pseudo est déjà pris.",
+    USERNAME_INVALID: "Pseudo invalide (5 à 32 caractères : lettres, chiffres et _).",
+    ABOUT_TOO_LONG: "Bio trop longue (70 caractères maximum).",
+    FIRSTNAME_INVALID: "Le prénom est obligatoire.",
+    PREMIUM_ACCOUNT_REQUIRED: "Cette fonction nécessite Telegram Premium.",
+    STORIES_TOO_MUCH: "Trop de statuts publiés aujourd'hui.",
+    STORY_SEND_FLOOD: "Limite de statuts atteinte, réessayez plus tard.",
+    USER_RESTRICTED: "Votre compte ne peut pas faire cette action pour le moment.",
+    USERS_TOO_FEW: "Choisissez au moins un contact.",
+    CHAT_TITLE_EMPTY: "Le nom est obligatoire.",
+    PINNED_DIALOGS_TOO_MUCH: "Trop de discussions épinglées (5 maximum sans Telegram Premium).",
+    FOLDER_ID_INVALID: "Action impossible sur ce dossier.",
     API_ID_INVALID: "API ID / API Hash invalides : vérifiez vos variables d'environnement.",
   };
   for (const k of Object.keys(map)) if (m.includes(k)) return map[k];
-  if (/Cannot find any entity|No user has/i.test(m)) return "Introuvable : vérifiez le pseudo.";
   if (/FLOOD/.test(m)) return "Trop de requêtes, patientez un moment avant de réessayer.";
   return m;
 }

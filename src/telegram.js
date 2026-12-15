@@ -1,11 +1,11 @@
-import { TelegramClient, Api, utils } from "telegram";
-import { returnBigInt } from "telegram/Helpers";
+import { TelegramClient, Api } from "telegram";
 import { StringSession } from "telegram/sessions";
 import { NewMessage } from "telegram/events";
 import { EditedMessage } from "telegram/events/EditedMessage";
 import { DeletedMessage } from "telegram/events/DeletedMessage";
 import { Raw } from "telegram/events/Raw";
-import { MD, parseMarkdown } from "./richtext.js";
+import { generateRandomBigInt } from "telegram/Helpers";
+import bigInt from "big-integer";
 
 const API_ID = Number(import.meta.env.VITE_TG_API_ID);
 const API_HASH = import.meta.env.VITE_TG_API_HASH;
@@ -91,77 +91,103 @@ export async function getMe() {
   return c.getMe();
 }
 
-const nowSec = () => Math.floor(Date.now() / 1000);
-export const MUTE_FOREVER = 2147483647;
-
-// Construit un objet « discussion » à partir d'une entité (utilisateur, groupe, canal)
-export function dialogFromEntity(entity, extra = {}) {
-  const isUser = entity.className === "User";
-  const isChannel = entity.className === "Channel";
-  const isGroup =
-    entity.className === "Chat" || entity.className === "ChatForbidden" || (isChannel && Boolean(entity.megagroup));
-  return {
-    id: String(utils.getPeerId(entity)),
-    entity,
-    title: utils.getDisplayName(entity) || "Sans nom",
-    unread: 0,
-    pinned: false,
-    muted: false,
-    archived: false,
-    unreadMark: false,
-    date: 0,
-    preview: "",
-    isGroup,
-    isChannel,
-    isUser,
-    isBot: Boolean(isUser && entity.bot),
-    isContact: Boolean(isUser && entity.contact),
-    isBroadcast: Boolean(isChannel && !entity.megagroup),
-    ...extra,
-  };
-}
-
-function mapDialog(d) {
-  return dialogFromEntity(d.entity, {
+// folder = 1 pour les discussions archivées, sinon la liste principale
+export async function getDialogs(limit = 50, folder = 0) {
+  const c = await createClient();
+  const dialogs = await c.getDialogs(folder ? { limit, folder } : { limit });
+  return dialogs.map((d) => ({
     id: String(d.id),
+    entity: d.entity,
     title: d.title || d.name || "Sans nom",
     unread: d.unreadCount || 0,
-    pinned: Boolean(d.pinned),
-    muted: (d.dialog?.notifySettings?.muteUntil || 0) > nowSec(),
-    archived: Boolean(d.archived),
-    unreadMark: Boolean(d.dialog?.unreadMark),
+    pinned: d.pinned,
     date: d.message?.date || 0,
     preview: previewOf(d.message),
     isGroup: d.isGroup,
     isChannel: d.isChannel,
-  });
+    isUser: d.isUser,
+    isBot: Boolean(d.entity?.bot),
+    isContact: Boolean(d.entity?.contact),
+    muted: (d.dialog?.notifySettings?.muteUntil || 0) > Date.now() / 1000,
+    readInboxMaxId: d.dialog?.readInboxMaxId || 0, // dernier message lu : sert à trouver le premier non-lu
+    topId: d.message?.id || 0,
+  }));
 }
 
-// Discussions principales + archivées (champ « archived »)
-export async function getDialogs(limit = 50) {
+// --- Dossiers (comme dans Telegram) ---
+function peerKey(p) {
+  if (!p) return null;
+  if (p.userId !== undefined) return String(p.userId);
+  if (p.chatId !== undefined) return `-${p.chatId}`;
+  if (p.channelId !== undefined) return `-100${p.channelId}`;
+  return null;
+}
+
+export async function getFolders() {
   const c = await createClient();
-  const main = await c.getDialogs({ limit, folder: 0 });
-  let archived = [];
-  try {
-    archived = await c.getDialogs({ limit: 100, folder: 1 });
-  } catch {
-    /* pas d'archive : on continue */
-  }
-  const seen = new Set();
-  const out = [];
-  for (const d of [...main, ...archived]) {
-    if (!d.entity) continue;
-    const m = mapDialog(d);
-    if (seen.has(m.id)) continue;
-    seen.add(m.id);
-    out.push(m);
-  }
-  return out;
+  const r = await c.invoke(new Api.messages.GetDialogFilters());
+  const list = Array.isArray(r) ? r : r.filters || [];
+  const keys = (arr) => (arr || []).map(peerKey).filter(Boolean);
+  return list
+    .filter((f) => f.className === "DialogFilter" || f.className === "DialogFilterChatlist")
+    .map((f) => ({
+      id: f.id,
+      title: typeof f.title === "string" ? f.title : f.title?.text || "Dossier",
+      emoticon: f.emoticon || "",
+      contacts: !!f.contacts,
+      nonContacts: !!f.nonContacts,
+      groups: !!f.groups,
+      broadcasts: !!f.broadcasts,
+      bots: !!f.bots,
+      excludeMuted: !!f.excludeMuted,
+      excludeRead: !!f.excludeRead,
+      include: keys(f.includePeers),
+      exclude: keys(f.excludePeers),
+      pinned: keys(f.pinnedPeers),
+    }));
+}
+
+// --- Actions sur une discussion ---
+async function inputPeerOf(entity) {
+  const c = await createClient();
+  return c.getInputEntity(entity);
+}
+
+export async function setPinned(entity, pinned) {
+  const c = await createClient();
+  const peer = await inputPeerOf(entity);
+  await c.invoke(new Api.messages.ToggleDialogPin({ peer: new Api.InputDialogPeer({ peer }), pinned }));
+}
+
+export async function setMuted(entity, muted) {
+  const c = await createClient();
+  const peer = await inputPeerOf(entity);
+  await c.invoke(
+    new Api.account.UpdateNotifySettings({
+      peer: new Api.InputNotifyPeer({ peer }),
+      settings: new Api.InputPeerNotifySettings({ muteUntil: muted ? 2147483647 : 0 }),
+    })
+  );
+}
+
+export async function setArchived(entity, archived) {
+  const c = await createClient();
+  const peer = await inputPeerOf(entity);
+  await c.invoke(
+    new Api.folders.EditPeerFolders({
+      folderPeers: [new Api.InputFolderPeer({ peer, folderId: archived ? 1 : 0 })],
+    })
+  );
 }
 
 export function previewOf(m) {
   if (!m) return "";
   if (m.message) return m.message;
+  if (m.sticker) {
+    const alt = m.sticker.attributes?.find((a) => a.alt)?.alt;
+    return `${alt || ""} Sticker`.trim();
+  }
+  if (m.gif) return "GIF";
   if (m.photo) return "📷 Photo";
   if (m.video) return "🎬 Vidéo";
   if (m.voice) return "🎤 Message vocal";
@@ -179,6 +205,15 @@ export async function getMessages(entity, limit = 40, offsetId = 0) {
   return Array.from(msgs).reverse();
 }
 
+// Messages plus RÉCENTS que afterId (du plus ancien au plus récent)
+export async function getMessagesAfter(entity, afterId, limit = 40) {
+  const c = await createClient();
+  const msgs = await c.getMessages(entity, { limit, offsetId: afterId, reverse: true });
+  return Array.from(msgs)
+    .filter((m) => m && m.id > afterId)
+    .sort((a, b) => a.id - b.id);
+}
+
 export async function getMessagesByIds(entity, ids) {
   const c = await createClient();
   const msgs = await c.getMessages(entity, { ids });
@@ -187,9 +222,7 @@ export async function getMessagesByIds(entity, ids) {
 
 export async function sendText(entity, text, replyTo) {
   const c = await createClient();
-  // Markdown simple -> entités Telegram (gras, italique, code, liens…)
-  const [message, formattingEntities] = parseMarkdown(text);
-  const opts = { message, formattingEntities };
+  const opts = { message: text };
   if (replyTo) opts.replyTo = replyTo;
   return c.sendMessage(entity, opts);
 }
@@ -199,55 +232,6 @@ export async function sendFile(entity, file, caption = "", replyTo) {
   const opts = { file, caption, forceDocument: false };
   if (replyTo) opts.replyTo = replyTo;
   return c.sendFile(entity, opts);
-}
-
-
-// Envoi de plusieurs fichiers (albums de 10 max), avec progression et annulation.
-// control = { canceled: false } : mettre control.canceled = true pour interrompre l'envoi.
-const ALBUM_MAX = 10;
-const isAlbumMedia = (f) => /^(image\/(jpeg|png|webp)|video\/)/.test(f.type || "");
-
-export async function sendFiles(entity, files, { caption = "", replyTo, asFile = false, onProgress, control } = {}) {
-  const c = await createClient();
-  const list = Array.from(files);
-  const chunk = (arr) => {
-    const out = [];
-    for (let i = 0; i < arr.length; i += ALBUM_MAX) out.push(arr.slice(i, i + ALBUM_MAX));
-    return out;
-  };
-  let batches;
-  if (asFile) batches = chunk(list);
-  else {
-    batches = [...chunk(list.filter(isAlbumMedia)), ...list.filter((f) => !isAlbumMedia(f)).map((f) => [f])];
-  }
-  const total = list.length;
-  let done = 0;
-  let first = true;
-  const sent = [];
-  for (const batch of batches) {
-    if (control?.canceled) throw new Error("USER_CANCELED");
-    let idx = -1;
-    const cb = (p) => {
-      if (p === 0) idx += 1;
-      onProgress?.(Math.min(1, (done + Math.max(idx, 0) + p) / total));
-    };
-    // GramJS interrompt l'envoi quand cette propriété vaut true
-    Object.defineProperty(cb, "isCanceled", { get: () => Boolean(control?.canceled) });
-    const opts = {
-      file: batch.length === 1 ? batch[0] : batch,
-      caption: first ? caption : "",
-      parseMode: MD,
-      forceDocument: asFile,
-      supportsStreaming: true,
-      progressCallback: cb,
-    };
-    if (replyTo && first) opts.replyTo = replyTo;
-    const res = await c.sendFile(entity, opts);
-    (Array.isArray(res) ? res : [res]).forEach((m) => m && m.id && sent.push(m));
-    done += batch.length;
-    first = false;
-  }
-  return sent;
 }
 
 // Message vocal enregistré avec le micro (Blob audio)
@@ -268,8 +252,7 @@ export async function sendVoice(entity, blob, duration, replyTo) {
 
 export async function editMessage(entity, id, text) {
   const c = await createClient();
-  const [clean, formattingEntities] = parseMarkdown(text);
-  return c.editMessage(entity, { message: id, text: clean, formattingEntities });
+  return c.editMessage(entity, { message: id, text });
 }
 
 export async function deleteMessages(entity, ids) {
@@ -417,177 +400,6 @@ export async function loadFullMedia(message) {
   return url;
 }
 
-
-/* ---------- Gestion des discussions ---------- */
-
-export async function pinDialog(entity, pinned) {
-  const c = await createClient();
-  const peer = await c.getInputEntity(entity);
-  return c.invoke(new Api.messages.ToggleDialogPin({ peer: new Api.InputDialogPeer({ peer }), pinned: Boolean(pinned) }));
-}
-
-// seconds : durée en secondes, 0 = réactiver, -1 = pour toujours
-export async function muteDialog(entity, seconds) {
-  const c = await createClient();
-  const peer = await c.getInputEntity(entity);
-  const muteUntil = seconds === 0 ? 0 : seconds < 0 ? MUTE_FOREVER : nowSec() + seconds;
-  return c.invoke(
-    new Api.account.UpdateNotifySettings({
-      peer: new Api.InputNotifyPeer({ peer }),
-      settings: new Api.InputPeerNotifySettings({ muteUntil }),
-    })
-  );
-}
-
-export async function markUnread(entity, unread) {
-  const c = await createClient();
-  const peer = await c.getInputEntity(entity);
-  return c.invoke(new Api.messages.MarkDialogUnread({ peer: new Api.InputDialogPeer({ peer }), unread: Boolean(unread) }));
-}
-
-export async function archiveDialog(entity, archived) {
-  const c = await createClient();
-  const peer = await c.getInputEntity(entity);
-  return c.invoke(new Api.folders.EditPeerFolders({ folderPeers: [new Api.InputFolderPeer({ peer, folderId: archived ? 1 : 0 })] }));
-}
-
-// Quitter un groupe/canal, ou supprimer une discussion privée (deleteForAll : aussi chez l'autre personne)
-export async function leaveDialog(entity, { deleteForAll = false } = {}) {
-  const c = await createClient();
-  const peer = await c.getInputEntity(entity);
-  if (entity.className === "Channel") {
-    return c.invoke(new Api.channels.LeaveChannel({ channel: peer }));
-  }
-  if (entity.className === "Chat") {
-    const me = await c.getInputEntity("me");
-    await c.invoke(new Api.messages.DeleteChatUser({ chatId: entity.id, userId: me }));
-  }
-  // Efface l'historique (par paquets, jusqu'à ce que Telegram dise « terminé »)
-  for (let i = 0; i < 30; i++) {
-    let r;
-    try {
-      r = await c.invoke(new Api.messages.DeleteHistory({ peer, maxId: 0, revoke: Boolean(deleteForAll) }));
-    } catch (e) {
-      if (entity.className === "Chat") return; // groupe déjà quitté : rien d'autre à effacer
-      throw e;
-    }
-    if (!r || !(Number(r.offset) > 0)) break;
-  }
-}
-
-/* ---------- Contacts et recherche globale ---------- */
-
-export async function getContacts() {
-  const c = await createClient();
-  const r = await c.invoke(new Api.contacts.GetContacts({ hash: returnBigInt(0) }));
-  const users = (r.users || []).filter((u) => u.className === "User" && !u.deleted && !u.self);
-  return users
-    .map((u) => dialogFromEntity(u, { isContact: true }))
-    .sort((a, b) => a.title.localeCompare(b.title, "fr", { sensitivity: "base" }));
-}
-
-// Recherche d'utilisateurs, groupes et canaux publics (par nom ou @pseudo)
-export async function searchPeople(q, limit = 20) {
-  const query = (q || "").trim().replace(/^@/, "");
-  if (query.length < 3) return [];
-  const c = await createClient();
-  const r = await c.invoke(new Api.contacts.Search({ q: query, limit }));
-  const ents = new Map([...(r.users || []), ...(r.chats || [])].map((e) => [String(utils.getPeerId(e)), e]));
-  const mine = new Set((r.myResults || []).map((p) => String(utils.getPeerId(p))));
-  const out = [];
-  const seen = new Set();
-  for (const p of [...(r.myResults || []), ...(r.results || [])]) {
-    const id = String(utils.getPeerId(p));
-    const e = ents.get(id);
-    if (!e || seen.has(id)) continue;
-    if (e.className === "UserEmpty" || e.className === "ChatEmpty" || e.deleted) continue;
-    seen.add(id);
-    out.push(dialogFromEntity(e, { mine: mine.has(id), username: e.username || "" }));
-  }
-  return out;
-}
-
-// Ouvre une discussion à partir d'un @pseudo
-export async function resolveUsername(name) {
-  const c = await createClient();
-  const entity = await c.getEntity(String(name).replace(/^@/, ""));
-  return dialogFromEntity(entity);
-}
-
-/* ---------- Dossiers ---------- */
-
-const FOLDER_FLAGS = ["contacts", "nonContacts", "groups", "broadcasts", "bots", "excludeMuted", "excludeRead", "excludeArchived"];
-const peerKey = (p) => String(utils.getPeerId(p));
-
-export async function getFolders() {
-  const c = await createClient();
-  const r = await c.invoke(new Api.messages.GetDialogFilters());
-  const list = Array.isArray(r) ? r : r.filters || [];
-  return list
-    .filter((f) => f.className === "DialogFilter")
-    .map((f) => ({
-      id: f.id,
-      title: typeof f.title === "string" ? f.title : f.title?.text || "Dossier",
-      emoticon: f.emoticon || "",
-      flags: Object.fromEntries(FOLDER_FLAGS.map((k) => [k, Boolean(f[k])])),
-      include: (f.includePeers || []).map(peerKey),
-      exclude: (f.excludePeers || []).map(peerKey),
-      pinned: (f.pinnedPeers || []).map(peerKey),
-      raw: f,
-    }));
-}
-
-function rebuildFilter(f, { title, includePeers, excludePeers, pinnedPeers }) {
-  const base = {};
-  for (const k of [...FOLDER_FLAGS, "titleNoanimate"]) if (f[k]) base[k] = true;
-  if (f.emoticon) base.emoticon = f.emoticon;
-  if (f.color !== undefined && f.color !== null) base.color = f.color;
-  return new Api.DialogFilter({
-    ...base,
-    id: f.id,
-    title: title ?? f.title,
-    pinnedPeers: pinnedPeers ?? f.pinnedPeers ?? [],
-    includePeers: includePeers ?? f.includePeers ?? [],
-    excludePeers: excludePeers ?? f.excludePeers ?? [],
-  });
-}
-
-// Ajoute (inside = true) ou retire une discussion d'un dossier existant
-export async function setChatInFolder(folder, entity, inside) {
-  const c = await createClient();
-  const f = folder.raw;
-  const peer = await c.getInputEntity(entity);
-  const key = peerKey(peer);
-  const without = (arr) => (arr || []).filter((p) => peerKey(p) !== key);
-  const includePeers = inside ? [...without(f.includePeers), peer] : without(f.includePeers);
-  const excludePeers = inside ? without(f.excludePeers) : [...without(f.excludePeers), peer];
-  const pinnedPeers = inside ? f.pinnedPeers : without(f.pinnedPeers);
-  const filter = rebuildFilter(f, { includePeers, excludePeers, pinnedPeers });
-  return c.invoke(new Api.messages.UpdateDialogFilter({ id: f.id, filter }));
-}
-
-export async function createFolder(title, entity) {
-  const c = await createClient();
-  const existing = await getFolders();
-  let id = 2;
-  while (existing.some((x) => x.id === id) && id < 255) id += 1;
-  const peers = entity ? [await c.getInputEntity(entity)] : [];
-  const filter = new Api.DialogFilter({
-    id,
-    title: new Api.TextWithEntities({ text: title.slice(0, 12), entities: [] }),
-    pinnedPeers: [],
-    includePeers: peers,
-    excludePeers: [],
-  });
-  await c.invoke(new Api.messages.UpdateDialogFilter({ id, filter }));
-  return id;
-}
-
-export async function deleteFolder(id) {
-  const c = await createClient();
-  return c.invoke(new Api.messages.UpdateDialogFilter({ id }));
-}
-
 // Écoute des nouveaux messages en temps réel
 export async function onNewMessage(handler) {
   const c = await createClient();
@@ -635,9 +447,347 @@ export async function onPresence(handler) {
       handler({ type: "typing", chatId: `-100${update.channelId}`, userId: String(update.fromId?.userId ?? ""), on: true });
     } else if (cn === "UpdateUserStatus") {
       handler({ type: "status", userId: String(update.userId), status: update.status });
+    } else if (cn === "UpdateStory" || cn === "UpdateReadStories") {
+      handler({ type: "stories" });
+    } else if (
+      cn === "UpdateDialogFilter" ||
+      cn === "UpdateDialogFilters" ||
+      cn === "UpdateDialogFilterOrder" ||
+      cn === "UpdateFolderPeers" ||
+      cn === "UpdateDialogPinned" ||
+      cn === "UpdatePinnedDialogs"
+    ) {
+      handler({ type: "folders" });
     }
   };
   const ev = new Raw({});
   c.addEventHandler(wrapped, ev);
   return () => c.removeEventHandler(wrapped, ev);
+}
+
+// ======================================================================
+//  Contacts, recherche, statuts (stories), profil, appareils, groupes
+// ======================================================================
+
+export async function getContacts() {
+  const c = await createClient();
+  const r = await c.invoke(new Api.contacts.GetContacts({ hash: bigInt(0) }));
+  return (r.users || []).filter((u) => u.className === "User" && !u.deleted);
+}
+
+// Recherche publique (utilisateurs, groupes et canaux par nom ou pseudo)
+export async function searchPublic(q) {
+  const c = await createClient();
+  const r = await c.invoke(new Api.contacts.Search({ q, limit: 20 }));
+  return [...(r.users || []), ...(r.chats || [])].filter((e) => !e.deleted && !e.min);
+}
+
+export function entityName(e) {
+  if (!e) return "Inconnu";
+  if (e.className === "User") return [e.firstName, e.lastName].filter(Boolean).join(" ") || e.username || "Utilisateur";
+  return e.title || "Sans nom";
+}
+
+// Construit une "discussion" à partir d'une entité (contact, résultat de recherche, soi-même)
+export function dialogFromEntity(e, titleOverride) {
+  let id;
+  if (e.className === "User") id = String(e.id);
+  else if (e.className === "Channel") id = `-100${e.id}`;
+  else id = `-${e.id}`;
+  return {
+    id,
+    entity: e,
+    title: titleOverride || entityName(e),
+    unread: 0,
+    pinned: false,
+    date: 0,
+    preview: "",
+    isGroup: e.className === "Chat" || (e.className === "Channel" && !!e.megagroup),
+    isChannel: e.className === "Channel",
+    isUser: e.className === "User",
+    isBot: Boolean(e.bot),
+    isContact: Boolean(e.contact),
+    muted: false,
+  };
+}
+
+export async function markAllRead(dialogs) {
+  const c = await createClient();
+  for (const d of dialogs) {
+    if (d.unread > 0) {
+      try {
+        await c.markAsRead(d.entity);
+      } catch {}
+    }
+  }
+}
+
+// --- Statuts (stories) ---
+export async function getStories() {
+  const c = await createClient();
+  const r = await c.invoke(new Api.stories.GetAllStories({}));
+  if (!r.peerStories) return [];
+  const ents = new Map();
+  for (const e of [...(r.users || []), ...(r.chats || [])]) {
+    ents.set((e.className === "User" ? "u" : "c") + e.id, e);
+  }
+  const keyOf = (p) => (p.userId !== undefined ? "u" + p.userId : p.channelId !== undefined ? "c" + p.channelId : "c" + p.chatId);
+  return r.peerStories
+    .map((ps) => {
+      const key = keyOf(ps.peer);
+      const entity = ents.get(key);
+      const items = (ps.stories || [])
+        .filter((s) => s.className === "StoryItem")
+        .map((s) => ({
+          id: s.id,
+          date: s.date,
+          expireDate: s.expireDate,
+          caption: s.caption || "",
+          media: s.media,
+          out: !!s.out,
+          peerKey: key,
+        }));
+      const maxReadId = ps.maxReadId || 0;
+      return {
+        key,
+        entity,
+        name: entityName(entity),
+        mine: Boolean(entity?.self),
+        items,
+        maxReadId,
+        unread: items.some((i) => i.id > maxReadId),
+      };
+    })
+    .filter((g) => g.entity && g.items.length);
+}
+
+export async function readStory(entity, maxId) {
+  try {
+    const c = await createClient();
+    await c.invoke(new Api.stories.ReadStories({ peer: entity, maxId }));
+  } catch {}
+}
+
+const storyCache = new Map();
+export async function loadStoryMedia(story) {
+  const key = `${story.peerKey}_${story.id}`;
+  if (storyCache.has(key)) return storyCache.get(key);
+  const c = await createClient();
+  const buf = await c.downloadMedia(story.media);
+  if (!buf || !buf.length) return null;
+  const mime = story.media.document?.mimeType || "";
+  const isVideo = story.media.className === "MessageMediaDocument" && mime.startsWith("video/");
+  const url = URL.createObjectURL(new Blob([buf], { type: isVideo ? mime : "image/jpeg" }));
+  const res = { url, isVideo };
+  storyCache.set(key, res);
+  return res;
+}
+
+function videoMeta(file) {
+  return new Promise((resolve) => {
+    const v = document.createElement("video");
+    const url = URL.createObjectURL(file);
+    v.preload = "metadata";
+    v.onloadedmetadata = () => {
+      resolve({ duration: v.duration || 1, w: v.videoWidth || 720, h: v.videoHeight || 1280 });
+      URL.revokeObjectURL(url);
+    };
+    v.onerror = () => resolve({ duration: 1, w: 720, h: 1280 });
+    v.src = url;
+  });
+}
+
+export async function postStory(file, caption = "") {
+  const c = await createClient();
+  const uploaded = await c.uploadFile({ file, workers: 1 });
+  let media;
+  if (file.type.startsWith("video/")) {
+    const m = await videoMeta(file);
+    media = new Api.InputMediaUploadedDocument({
+      file: uploaded,
+      mimeType: file.type,
+      attributes: [new Api.DocumentAttributeVideo({ duration: m.duration, w: m.w, h: m.h, supportsStreaming: true })],
+    });
+  } else {
+    media = new Api.InputMediaUploadedPhoto({ file: uploaded });
+  }
+  await c.invoke(
+    new Api.stories.SendStory({
+      peer: new Api.InputPeerSelf(),
+      media,
+      caption,
+      privacyRules: [new Api.InputPrivacyValueAllowAll()],
+      randomId: generateRandomBigInt(),
+      period: 86400,
+    })
+  );
+}
+
+export async function deleteStory(id) {
+  const c = await createClient();
+  await c.invoke(new Api.stories.DeleteStories({ peer: new Api.InputPeerSelf(), id: [id] }));
+}
+
+// --- Profil ---
+export async function updateProfile({ firstName, lastName, about }) {
+  const c = await createClient();
+  await c.invoke(new Api.account.UpdateProfile({ firstName, lastName, about }));
+}
+
+export async function updateUsername(username) {
+  const c = await createClient();
+  await c.invoke(new Api.account.UpdateUsername({ username }));
+}
+
+export async function uploadProfilePhoto(file) {
+  const c = await createClient();
+  const uploaded = await c.uploadFile({ file, workers: 1 });
+  await c.invoke(new Api.photos.UploadProfilePhoto({ file: uploaded }));
+}
+
+export function clearAvatarCache(entity) {
+  mediaCache.delete(`avatar_${entity.id}`);
+}
+
+// --- Appareils connectés ---
+export async function getSessions() {
+  const c = await createClient();
+  const r = await c.invoke(new Api.account.GetAuthorizations());
+  return (r.authorizations || []).map((a) => ({
+    hash: a.hash,
+    current: !!a.current,
+    device: a.deviceModel,
+    platform: a.platform,
+    app: a.appName,
+    country: a.country,
+    date: a.dateActive,
+  }));
+}
+
+export async function endSession(hash) {
+  const c = await createClient();
+  await c.invoke(new Api.account.ResetAuthorization({ hash }));
+}
+
+// --- Création de groupes et de canaux ---
+export async function createGroup(title, users) {
+  const c = await createClient();
+  const r = await c.invoke(new Api.messages.CreateChat({ users, title }));
+  const upd = r.updates || r;
+  const chat = upd.chats?.[0];
+  return chat ? `-${chat.id}` : null;
+}
+
+export async function createChannel(title, about = "") {
+  const c = await createClient();
+  const r = await c.invoke(new Api.channels.CreateChannel({ title, about, broadcast: true }));
+  const chat = r.chats?.[0];
+  return chat ? `-100${chat.id}` : null;
+}
+
+// ======================================================================
+//  Stickers et GIF
+// ======================================================================
+
+const docMedia = (doc) => new Api.MessageMediaDocument({ document: doc });
+
+// Packs de stickers de l'utilisateur (sans les packs d'emojis personnalisés)
+export async function getStickerSets() {
+  const c = await createClient();
+  const r = await c.invoke(new Api.messages.GetAllStickers({ hash: bigInt(0) }));
+  return (r.sets || [])
+    .filter((s) => !s.archived && !s.emojis)
+    .map((s) => ({
+      id: s.id,
+      accessHash: s.accessHash,
+      title: s.title,
+      count: s.count,
+      animated: !!s.animated,
+      videos: !!s.videos,
+    }));
+}
+
+const setCache = new Map();
+export async function getStickerSet(set) {
+  const key = String(set.id);
+  if (setCache.has(key)) return setCache.get(key);
+  const c = await createClient();
+  const r = await c.invoke(
+    new Api.messages.GetStickerSet({
+      stickerset: new Api.InputStickerSetID({ id: set.id, accessHash: set.accessHash }),
+      hash: 0,
+    })
+  );
+  const docs = r.documents || [];
+  setCache.set(key, docs);
+  return docs;
+}
+
+export async function getRecentStickers() {
+  const c = await createClient();
+  const r = await c.invoke(new Api.messages.GetRecentStickers({ hash: bigInt(0) }));
+  return r.stickers || [];
+}
+
+export async function getSavedGifs() {
+  const c = await createClient();
+  const r = await c.invoke(new Api.messages.GetSavedGifs({ hash: bigInt(0) }));
+  return r.gifs || [];
+}
+
+// Recherche de GIF via le bot officiel @gif de Telegram
+export async function searchGifs(query, entity) {
+  const c = await createClient();
+  const bot = await c.getInputEntity("gif");
+  const r = await c.invoke(new Api.messages.GetInlineBotResults({ bot, peer: entity, query, offset: "" }));
+  return (r.results || []).filter((x) => x.className === "BotInlineMediaResult" && x.document).map((x) => x.document);
+}
+
+// Envoie un sticker ou un GIF déjà connu de Telegram
+export async function sendDocument(entity, doc, replyTo) {
+  const c = await createClient();
+  const opts = { file: doc };
+  if (replyTo) opts.replyTo = replyTo;
+  return c.sendFile(entity, opts);
+}
+
+// Miniatures (petites files d'attente pour ne pas saturer la connexion)
+let activeThumbs = 0;
+const thumbWaiters = [];
+async function withSlot(fn) {
+  if (activeThumbs >= 4) await new Promise((r) => thumbWaiters.push(r));
+  activeThumbs++;
+  try {
+    return await fn();
+  } finally {
+    activeThumbs--;
+    thumbWaiters.shift()?.();
+  }
+}
+
+const docCache = new Map();
+export async function loadDocThumb(doc) {
+  const key = "t" + doc.id;
+  if (docCache.has(key)) return docCache.get(key);
+  const url = await withSlot(async () => {
+    const c = await createClient();
+    const sizes = (doc.thumbs || []).filter((t) => t.className === "PhotoSize");
+    const params = sizes.length ? { thumb: sizes[sizes.length - 1] } : doc.thumbs?.length ? { thumb: 0 } : undefined;
+    const buf = await c.downloadMedia(docMedia(doc), params);
+    if (!buf || !buf.length) return null;
+    return URL.createObjectURL(new Blob([buf], { type: doc.mimeType === "image/webp" ? "image/webp" : "image/jpeg" }));
+  });
+  docCache.set(key, url);
+  return url;
+}
+
+// Octets bruts d'un média de message (sert aux stickers animés .tgs)
+const bytesCache = new Map();
+export async function loadMediaBytes(message) {
+  const key = `${message.chatId}_${message.id}`;
+  if (bytesCache.has(key)) return bytesCache.get(key);
+  const c = await createClient();
+  const buf = await c.downloadMedia(message);
+  bytesCache.set(key, buf);
+  return buf;
 }

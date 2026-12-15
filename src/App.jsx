@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import { configOk, isAuthorized, logout } from "./telegram.js";
 import Login from "./components/Login.jsx";
 import Messenger from "./components/Messenger.jsx";
-import PwaBanner from "./components/PwaBanner.jsx";
 
 function readTheme() {
   try {
@@ -12,18 +11,27 @@ function readTheme() {
   }
 }
 
-export default function App() {
-  return (
-    <>
-      <AppInner />
-      <PwaBanner />
-    </>
-  );
+const FONT_PX = { small: "14px", normal: "16px", large: "18px" };
+
+function readFont() {
+  try {
+    return localStorage.getItem("fanogram.fs") || "normal";
+  } catch {
+    return "normal";
+  }
 }
 
-function AppInner() {
+export default function App() {
   const [state, setState] = useState("loading"); // loading | login | app | config
   const [theme, setTheme] = useState(readTheme);
+  const [fontSize, setFontSize] = useState(readFont);
+
+  useEffect(() => {
+    document.documentElement.style.fontSize = FONT_PX[fontSize] || "16px";
+    try {
+      localStorage.setItem("fanogram.fs", fontSize);
+    } catch {}
+  }, [fontSize]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -71,6 +79,8 @@ function AppInner() {
     <Messenger
       theme={theme}
       onTheme={setTheme}
+      fontSize={fontSize}
+      onFontSize={setFontSize}
       onLogout={async () => {
         await logout();
         setState("login");

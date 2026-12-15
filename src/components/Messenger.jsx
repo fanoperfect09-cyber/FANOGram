@@ -1,83 +1,105 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  archiveDialog,
-  createFolder,
+  dialogFromEntity,
   getDialogs,
   getFolders,
-  leaveDialog,
-  markRead,
-  markUnread,
-  muteDialog,
-  pinDialog,
-  resolveUsername,
-  setChatInFolder,
   getMe,
+  getStories,
   onDeletedMessages,
   onEditedMessage,
   onNewMessage,
   onPresence,
   previewOf,
+  setArchived,
+  setMuted,
+  setPinned,
 } from "../telegram.js";
 import { emit } from "../bus.js";
 import { humanError } from "../utils.js";
-import Sidebar from "./Sidebar.jsx";
+import Shell from "./Shell.jsx";
 import ChatView from "./ChatView.jsx";
 
-export default function Messenger({ onLogout, theme, onTheme }) {
+export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSize }) {
   const [me, setMe] = useState(null);
   const [dialogs, setDialogs] = useState([]);
   const [active, setActive] = useState(null);
-  const [folders, setFolders] = useState([]);
-  const [toast, setToast] = useState("");
   const [loading, setLoading] = useState(true);
   const [presence, setPresence] = useState({ typing: {}, statuses: {} });
+  const [folders, setFolders] = useState([]);
+  const [archived, setArchivedList] = useState(null); // null = pas encore chargé
+  const [toast, setToast] = useState("");
+  const [tab, setTab] = useState("chats");
+  const [stories, setStories] = useState([]);
+  const [storiesLoading, setStoriesLoading] = useState(true);
   const activeRef = useRef(null);
   const typingTimers = useRef({});
+  const archivedLoaded = useRef(false);
 
   activeRef.current = active;
-  const dialogsRef = useRef([]);
-  dialogsRef.current = dialogs;
 
   const refresh = useCallback(async () => {
     try {
-      setDialogs(await getDialogs(100));
+      const list = await getDialogs(150);
+      setDialogs(list);
+      return list;
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const loadFolders = useCallback(async () => {
+  const loadStories = useCallback(() => {
+    getStories()
+      .then(setStories)
+      .catch(() => {})
+      .finally(() => setStoriesLoading(false));
+  }, []);
+
+  const refreshMe = useCallback(() => getMe().then(setMe).catch(() => {}), []);
+
+  const loadFolders = useCallback(() => {
+    getFolders().then(setFolders).catch(() => {});
+  }, []);
+
+  const loadArchive = useCallback(async () => {
+    archivedLoaded.current = true;
     try {
-      setFolders(await getFolders());
+      setArchivedList(await getDialogs(100, 1));
     } catch {
-      setFolders([]); // pas de dossiers : on continue sans
+      setArchivedList([]);
     }
   }, []);
 
-  const flash = useCallback((t) => {
+  function showToast(t) {
     setToast(t);
-    setTimeout(() => setToast((x) => (x === t ? "" : x)), 3500);
-  }, []);
+    setTimeout(() => setToast(""), 3000);
+  }
 
-  // Quand on revient sur l'onglet, on resynchronise la liste (épingles, archives… faites ailleurs)
-  useEffect(() => {
-    let last = Date.now();
-    const onVis = () => {
-      if (document.hidden) return;
-      if (Date.now() - last > 60000) {
-        last = Date.now();
-        refresh();
-        loadFolders();
+  // Actions du menu d'une discussion : pin | mute | archive
+  const onAction = useCallback(
+    async (d, action) => {
+      try {
+        if (action === "pin") await setPinned(d.entity, !d.pinned);
+        if (action === "mute") await setMuted(d.entity, !d.muted);
+        if (action === "archive") {
+          const toArchive = !d.archivedNow;
+          await setArchived(d.entity, toArchive);
+          if (toArchive && activeRef.current?.id === d.id) setActive(null);
+          showToast(toArchive ? "Discussion archivée" : "Discussion désarchivée");
+        }
+      } catch (e) {
+        showToast(humanError(e));
       }
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, [refresh, loadFolders]);
+      await refresh();
+      if (archivedLoaded.current) await loadArchive();
+    },
+    [refresh, loadArchive]
+  );
 
   useEffect(() => {
     getMe().then(setMe).catch(() => {});
     refresh();
     loadFolders();
+    loadStories();
     const offs = [];
     let dead = false;
     const add = (p) => p.then((off) => (dead ? off() : offs.push(off)));
@@ -94,11 +116,17 @@ export default function Messenger({ onLogout, theme, onTheme }) {
           }
           const d = prev[idx];
           const isOpen = activeRef.current?.id === chatId && !document.hidden;
+          // Dernier message lu : on le garde à jour pour retrouver le premier non-lu à l'ouverture
+          let readMax = d.readInboxMaxId;
+          if (isOpen || msg.out) readMax = msg.id;
+          else if (d.unread === 0) readMax = d.topId || d.readInboxMaxId;
           const updated = {
             ...d,
             preview: previewOf(msg),
             date: msg.date,
             unread: msg.out || isOpen ? d.unread : d.unread + 1,
+            readInboxMaxId: readMax,
+            topId: msg.id,
           };
           const rest = prev.filter((_, i) => i !== idx);
           if (d.pinned) return [updated, ...rest];
@@ -108,8 +136,7 @@ export default function Messenger({ onLogout, theme, onTheme }) {
         });
         // Fin de "écrit…" dès que le message arrive
         setPresence((p) => ({ ...p, typing: { ...p.typing, [chatId]: false } }));
-        const mutedNow = dialogsRef.current.find((x) => x.id === chatId)?.muted;
-        if (!msg.out && !mutedNow && document.hidden && "Notification" in window && Notification.permission === "granted") {
+        if (!msg.out && document.hidden && "Notification" in window && Notification.permission === "granted") {
           new Notification(msg.sender?.firstName || msg.sender?.title || "FANOGram", { body: previewOf(msg) });
         }
       })
@@ -129,6 +156,12 @@ export default function Messenger({ onLogout, theme, onTheme }) {
       onPresence((ev) => {
         if (ev.type === "status") {
           setPresence((p) => ({ ...p, statuses: { ...p.statuses, [ev.userId]: ev.status } }));
+        } else if (ev.type === "stories") {
+          loadStories();
+        } else if (ev.type === "folders") {
+          loadFolders();
+          refresh();
+          if (archivedLoaded.current) loadArchive();
         } else if (ev.type === "typing") {
           clearTimeout(typingTimers.current[ev.chatId]);
           setPresence((p) => ({ ...p, typing: { ...p.typing, [ev.chatId]: ev.on } }));
@@ -147,87 +180,60 @@ export default function Messenger({ onLogout, theme, onTheme }) {
       dead = true;
       offs.forEach((o) => o());
     };
-  }, [refresh, loadFolders]);
+  }, [refresh, loadFolders, loadArchive, loadStories]);
 
   const open = (d) => {
     setActive(d);
-    setDialogs((prev) => prev.map((x) => (x.id === d.id ? { ...x, unread: 0, unreadMark: false } : x)));
-    if (d.unreadMark) markUnread(d.entity, false).catch(() => {});
+    setDialogs((prev) =>
+      prev.map((x) => (x.id === d.id ? { ...x, unread: 0, readInboxMaxId: x.topId || x.readInboxMaxId } : x))
+    );
   };
 
-  // Ouvrir quelqu'un trouvé par la recherche / les contacts (même s'il n'est pas encore dans la liste)
-  const openPeer = (peer) => {
-    const existing = dialogs.find((x) => x.id === peer.id);
-    open(existing || peer);
+  // Ouvre une discussion à partir d'une entité (contact, résultat de recherche, « Messages enregistrés »)
+  const openEntity = (entity) => {
+    const stub = dialogFromEntity(entity, entity.self ? "Messages enregistrés" : undefined);
+    const existing = dialogs.find((x) => x.id === stub.id);
+    open(existing ? { ...existing, title: stub.title } : stub);
   };
 
-  const openUsername = async (name) => {
-    try {
-      openPeer(await resolveUsername(name));
-    } catch (e) {
-      flash(humanError(e));
-    }
-  };
-
-  // Actions du menu d'une discussion : on met l'écran à jour tout de suite, puis Telegram
-  const onAction = async (type, d, arg) => {
-    const upd = (patch) => setDialogs((prev) => prev.map((x) => (x.id === d.id ? { ...x, ...patch } : x)));
-    try {
-      if (type === "pin") {
-        upd({ pinned: arg });
-        await pinDialog(d.entity, arg);
-        await refresh();
-      } else if (type === "mute") {
-        upd({ muted: arg !== 0 });
-        await muteDialog(d.entity, arg);
-        flash(arg === 0 ? "Notifications réactivées" : "Discussion en sourdine");
-      } else if (type === "read") {
-        upd({ unread: 0, unreadMark: false });
-        await markRead(d.entity);
-        await markUnread(d.entity, false);
-      } else if (type === "unread") {
-        upd({ unreadMark: true });
-        await markUnread(d.entity, true);
-      } else if (type === "archive") {
-        upd({ archived: arg });
-        await archiveDialog(d.entity, arg);
-        flash(arg ? "Discussion archivée" : "Discussion désarchivée");
-      } else if (type === "leave") {
-        await leaveDialog(d.entity, { deleteForAll: arg });
-        setDialogs((prev) => prev.filter((x) => x.id !== d.id));
-        if (activeRef.current?.id === d.id) setActive(null);
-        flash(d.isUser ? "Discussion supprimée" : "Vous avez quitté la discussion");
-      } else if (type === "folder") {
-        await setChatInFolder(arg.folder, d.entity, arg.inside);
-        await loadFolders();
-        flash(arg.inside ? `Ajoutée au dossier « ${arg.folder.title} »` : `Retirée du dossier « ${arg.folder.title} »`);
-      } else if (type === "newFolder") {
-        await createFolder(arg, d.entity);
-        await loadFolders();
-        flash(`Dossier « ${arg} » créé`);
-      }
-    } catch (e) {
-      flash(humanError(e));
-      refresh(); // on revient à l'état réel de Telegram
-    }
+  const onChatCreated = async (id) => {
+    const list = await refresh();
+    const d = list?.find((x) => x.id === id);
+    setTab("chats");
+    if (d) open(d);
+    showToast("Créé avec succès");
   };
 
   return (
     <div className={`messenger ${active ? "chat-open" : ""}`}>
-      <Sidebar
+      <Shell
         me={me}
         dialogs={dialogs}
-        folders={folders}
         loading={loading}
         activeId={active?.id}
         presence={presence}
         theme={theme}
         onTheme={onTheme}
+        fontSize={fontSize}
+        onFontSize={onFontSize}
         onOpen={open}
-        onOpenPeer={openPeer}
-        onAction={onAction}
+        onOpenEntity={openEntity}
         onLogout={onLogout}
+        folders={folders}
+        archived={archived}
+        onLoadArchive={loadArchive}
+        onAction={onAction}
+        tab={tab}
+        setTab={setTab}
+        stories={stories}
+        storiesLoading={storiesLoading}
+        reloadStories={loadStories}
+        onChatCreated={onChatCreated}
+        onRefreshMe={refreshMe}
+        onRefreshDialogs={refresh}
+        onToast={showToast}
       />
+      {toast && <div className="toast">{toast}</div>}
       <main className="main">
         {active ? (
           <ChatView
@@ -235,7 +241,6 @@ export default function Messenger({ onLogout, theme, onTheme }) {
             dialog={active}
             dialogs={dialogs}
             presence={presence}
-            onMention={openUsername}
             onBack={() => setActive(null)}
           />
         ) : (
@@ -245,11 +250,6 @@ export default function Messenger({ onLogout, theme, onTheme }) {
           </div>
         )}
       </main>
-      {toast && (
-        <div className="toast" role="status">
-          {toast}
-        </div>
-      )}
     </div>
   );
 }

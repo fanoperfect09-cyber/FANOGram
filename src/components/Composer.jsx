@@ -1,16 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
-import EmojiPicker from "./EmojiPicker.jsx";
-import { entitiesToMarkdown } from "../richtext.js";
+import MediaPicker from "./MediaPicker.jsx";
+import { getDraft, setDraft } from "../drafts.js";
 
 function pickMime() {
   const opts = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/mp4"];
   return opts.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
 }
 
-export default function Composer({ replyTo, editing, onCancel, onSendText, onPickFiles, restoreText, onRestored, onSendVoice, onEdit, busy }) {
-  const [text, setText] = useState("");
+export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing, onCancel, onSendText, onSendFile, onSendVoice, onEdit, busy }) {
+  const [text, setText] = useState(() => getDraft(draftKey));
+  const textRef = useRef(text);
+  const stash = useRef("");
+  const stashed = useRef(false);
   const [emoji, setEmoji] = useState(false);
-  const [fmt, setFmt] = useState(false); // barre de mise en forme
   const [rec, setRec] = useState(null); // { seconds }
   const fileRef = useRef(null);
   const inputRef = useRef(null);
@@ -18,17 +20,32 @@ export default function Composer({ replyTo, editing, onCancel, onSendText, onPic
 
   useEffect(() => {
     if (editing) {
-      setText(entitiesToMarkdown(editing.message || "", editing.entities));
+      // On met le brouillon de côté pendant la modification d'un message
+      stash.current = textRef.current;
+      stashed.current = true;
+      setText(editing.message || "");
       inputRef.current?.focus();
+    } else if (stashed.current) {
+      stashed.current = false;
+      setText(stash.current || "");
     }
   }, [editing?.id]);
 
+  // Brouillon : enregistré à chaque frappe (sauf pendant une modification)
   useEffect(() => {
-    if (restoreText) {
-      setText(restoreText);
-      onRestored?.();
-    }
-  }, [restoreText]);
+    textRef.current = text;
+    if (editing) return;
+    const t = setTimeout(() => setDraft(draftKey, text), 250);
+    return () => clearTimeout(t);
+  }, [text, editing?.id]);
+
+  // Quand on quitte la discussion, on enregistre tout de suite
+  useEffect(
+    () => () => {
+      if (!stashed.current) setDraft(draftKey, textRef.current);
+    },
+    []
+  );
 
   useEffect(() => {
     if (replyTo) inputRef.current?.focus();
@@ -40,88 +57,24 @@ export default function Composer({ replyTo, editing, onCancel, onSendText, onPic
     if (!t || busy) return;
     if (editing) {
       await onEdit(editing, t);
-    } else {
-      await onSendText(t);
+      setEmoji(false);
+      return;
     }
+    await onSendText(t);
     setText("");
+    setDraft(draftKey, "");
     setEmoji(false);
   }
 
-  function onFile(e) {
-    const files = Array.from(e.target.files || []);
+  async function onFile(e) {
+    const f = e.target.files?.[0];
     e.target.value = "";
-    if (!files.length) return;
-    onPickFiles(files, text.trim());
+    if (!f) return;
+    await onSendFile(f, text.trim());
     setText("");
   }
-
-  // Coller une image (capture d'écran, image copiée) ou des fichiers
-  function onPaste(e) {
-    const files = Array.from(e.clipboardData?.files || []);
-    if (!files.length || editing) return;
-    e.preventDefault();
-    const named = files.map((f, i) =>
-      f.name && f.name !== "image.png"
-        ? f
-        : new File([f], `image-${Date.now()}-${i + 1}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`, { type: f.type })
-    );
-    onPickFiles(named, text.trim());
-    setText("");
-  }
-
-  // Entoure la sélection avec des marqueurs Markdown (ou insère une paire vide)
-  function wrap(open, close = open, placeholder = "") {
-    const el = inputRef.current;
-    if (!el) return;
-    const a = el.selectionStart ?? text.length;
-    const b = el.selectionEnd ?? text.length;
-    const sel = text.slice(a, b) || placeholder;
-    const next = text.slice(0, a) + open + sel + close + text.slice(b);
-    setText(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(a + open.length, a + open.length + sel.length);
-    });
-  }
-
-  function addLink() {
-    const el = inputRef.current;
-    const a = el?.selectionStart ?? 0;
-    const b = el?.selectionEnd ?? 0;
-    const label = text.slice(a, b) || "lien";
-    const url = window.prompt("Adresse du lien (https://…)", "https://");
-    if (!url || !/^(https?:\/\/|tg:\/\/|mailto:)/i.test(url.trim())) return;
-    const md = `[${label}](${url.trim()})`;
-    setText(text.slice(0, a) + md + text.slice(b));
-    requestAnimationFrame(() => el?.focus());
-  }
-
-  const FORMATS = [
-    { key: "bold", label: "G", title: "Gras (Ctrl+B)", run: () => wrap("**", "**", "texte") },
-    { key: "italic", label: "I", title: "Italique (Ctrl+I)", run: () => wrap("__", "__", "texte") },
-    { key: "strike", label: "S", title: "Barré (Ctrl+Maj+X)", run: () => wrap("~~", "~~", "texte") },
-    { key: "code", label: "</>", title: "Code (Ctrl+Maj+M)", run: () => wrap("`", "`", "code") },
-    { key: "spoiler", label: "👁", title: "Masqué / spoiler (Ctrl+Maj+P)", run: () => wrap("||", "||", "texte") },
-    { key: "link", label: "🔗", title: "Lien (Ctrl+K)", run: addLink },
-  ];
 
   function onKey(e) {
-    if (e.ctrlKey || e.metaKey) {
-      const k = e.key.toLowerCase();
-      const key =
-        !e.shiftKey && k === "b" ? "bold"
-        : !e.shiftKey && k === "i" ? "italic"
-        : !e.shiftKey && k === "k" ? "link"
-        : e.shiftKey && k === "x" ? "strike"
-        : e.shiftKey && k === "m" ? "code"
-        : e.shiftKey && k === "p" ? "spoiler"
-        : null;
-      if (key) {
-        e.preventDefault();
-        FORMATS.find((f) => f.key === key).run();
-        return;
-      }
-    }
     if (e.key === "Enter" && !e.shiftKey && window.innerWidth > 760) submit(e);
     if (e.key === "Escape") onCancel();
   }
@@ -191,35 +144,23 @@ export default function Composer({ replyTo, editing, onCancel, onSendText, onPic
         </div>
       )}
       {emoji && (
-        <EmojiPicker
-          onPick={(e) => {
+        <MediaPicker
+          entity={entity}
+          onEmoji={(e) => {
             setText((t) => t + e);
             inputRef.current?.focus();
           }}
+          onSticker={(doc) => onSendDoc(doc)}
+          onGif={(doc) => {
+            setEmoji(false);
+            onSendDoc(doc);
+          }}
         />
       )}
-      {fmt && (
-        <div className="fmt-bar">
-          {FORMATS.map((f) => (
-            <button key={f.key} type="button" className={`fmt-btn fmt-${f.key}`} title={f.title} aria-label={f.title} onMouseDown={(e) => e.preventDefault()} onClick={f.run}>
-              {f.label}
-            </button>
-          ))}
-        </div>
-      )}
       <form className="composer" onSubmit={submit}>
-        <input type="file" ref={fileRef} onChange={onFile} multiple hidden />
-        <button type="button" className="icon-btn" onClick={() => setEmoji((v) => !v)} aria-label="Emojis">
+        <input type="file" ref={fileRef} onChange={onFile} hidden />
+        <button type="button" className="icon-btn" onClick={() => setEmoji((v) => !v)} aria-label="Emojis, stickers et GIF">
           😊
-        </button>
-        <button
-          type="button"
-          className={`icon-btn fmt-toggle ${fmt ? "on" : ""}`}
-          onClick={() => setFmt((v) => !v)}
-          aria-label="Mise en forme"
-          title="Mise en forme du texte"
-        >
-          Aa
         </button>
         {!editing && (
           <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} aria-label="Joindre un fichier">
@@ -232,7 +173,6 @@ export default function Composer({ replyTo, editing, onCancel, onSendText, onPic
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
-          onPaste={onPaste}
           placeholder="Écrire un message…"
         />
         {text.trim() || editing ? (

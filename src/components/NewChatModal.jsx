@@ -1,103 +1,104 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { createChannel, createGroup, entityName, getContacts } from "../telegram.js";
 import Avatar from "./Avatar.jsx";
-import { getContacts, searchPeople } from "../telegram.js";
 import { humanError } from "../utils.js";
 
-// Nouvelle discussion : mes contacts + recherche mondiale (nom ou @pseudo)
-export default function NewChatModal({ onPick, onClose }) {
-  const [contacts, setContacts] = useState(null);
+export default function NewChatModal({ kind, onClose, onCreated }) {
+  const isGroup = kind === "group";
+  const [title, setTitle] = useState("");
+  const [about, setAbout] = useState("");
+  const [contacts, setContacts] = useState([]);
+  const [picked, setPicked] = useState([]);
   const [q, setQ] = useState("");
-  const [global, setGlobal] = useState([]);
-  const [searching, setSearching] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    getContacts()
-      .then(setContacts)
-      .catch((e) => {
-        setContacts([]);
-        setError(humanError(e));
-      });
-    const onKey = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    if (isGroup) getContacts().then(setContacts).catch(() => {});
+  }, [isGroup]);
 
-  useEffect(() => {
-    const s = q.trim();
-    if (s.replace(/^@/, "").length < 3) {
-      setGlobal([]);
-      return;
-    }
-    let alive = true;
-    setSearching(true);
-    const t = setTimeout(() => {
-      searchPeople(s)
-        .then((r) => alive && setGlobal(r))
-        .catch(() => alive && setGlobal([]))
-        .finally(() => alive && setSearching(false));
-    }, 400);
-    return () => {
-      alive = false;
-      clearTimeout(t);
-    };
-  }, [q]);
-
-  const local = useMemo(() => {
-    const s = q.trim().toLowerCase().replace(/^@/, "");
-    if (!contacts) return [];
-    if (!s) return contacts;
-    return contacts.filter((c) => c.title.toLowerCase().includes(s) || (c.entity?.username || "").toLowerCase().includes(s));
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return s ? contacts.filter((u) => entityName(u).toLowerCase().includes(s)) : contacts;
   }, [contacts, q]);
 
-  const others = global.filter((g) => !local.some((l) => l.id === g.id));
+  const toggle = (u) =>
+    setPicked((p) => (p.some((x) => String(x.id) === String(u.id)) ? p.filter((x) => String(x.id) !== String(u.id)) : [...p, u]));
 
-  const Row = ({ d }) => (
-    <button type="button" className="person" onClick={() => onPick(d)}>
-      <Avatar entity={d.entity} title={d.title} size={40} />
-      <span className="person-body">
-        <b>{d.title}</b>
-        <small>
-          {d.entity?.username ? `@${d.entity.username}` : d.isBroadcast ? "Canal" : d.isGroup ? "Groupe" : ""}
-        </small>
-      </span>
-    </button>
-  );
+  async function create() {
+    setBusy(true);
+    setError("");
+    try {
+      const id = isGroup ? await createGroup(title.trim(), picked) : await createChannel(title.trim(), about.trim());
+      onCreated(id);
+    } catch (e) {
+      setError(humanError(e));
+      setBusy(false);
+    }
+  }
+
+  const ok = title.trim() && (!isGroup || picked.length > 0);
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal people-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="overlay" onClick={busy ? undefined : onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <b>Nouvelle discussion</b>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Fermer">
+          <b>{isGroup ? "Nouveau groupe" : "Nouveau canal"}</b>
+          <button className="icon-btn" onClick={onClose} disabled={busy} aria-label="Fermer">
             ✕
           </button>
         </div>
+
         <input
-          className="modal-search search"
+          className="search modal-search"
+          placeholder={isGroup ? "Nom du groupe" : "Nom du canal"}
+          value={title}
+          maxLength={128}
+          onChange={(e) => setTitle(e.target.value)}
           autoFocus
-          placeholder="Rechercher un contact ou un @pseudo"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
         />
-        <div className="modal-list">
-          {error && <p className="muted pad small">{error}</p>}
-          {contacts === null && <p className="muted pad">Chargement des contacts…</p>}
-          {local.length > 0 && <div className="people-label">Contacts</div>}
-          {local.map((d) => (
-            <Row key={d.id} d={d} />
-          ))}
-          {contacts && !local.length && !q.trim() && <p className="muted pad">Aucun contact.</p>}
-          {q.replace(/^@/, "").trim().length >= 3 && (
-            <>
-              <div className="people-label">Recherche mondiale</div>
-              {searching && <p className="muted pad small">Recherche…</p>}
-              {others.map((d) => (
-                <Row key={d.id} d={d} />
+
+        {!isGroup && (
+          <input
+            className="search modal-search"
+            placeholder="Description (facultatif)"
+            value={about}
+            maxLength={255}
+            onChange={(e) => setAbout(e.target.value)}
+          />
+        )}
+
+        {isGroup && (
+          <>
+            <div className="chips">
+              {picked.map((u) => (
+                <button key={String(u.id)} className="chip" onClick={() => toggle(u)}>
+                  {entityName(u).split(" ")[0]} ✕
+                </button>
               ))}
-              {!searching && !others.length && <p className="muted pad small">Aucun autre résultat.</p>}
-            </>
-          )}
+            </div>
+            <input className="search modal-search" placeholder="Rechercher des contacts" value={q} onChange={(e) => setQ(e.target.value)} />
+            <div className="modal-list">
+              {list.map((u) => {
+                const on = picked.some((x) => String(x.id) === String(u.id));
+                return (
+                  <button key={String(u.id)} className="dialog" onClick={() => toggle(u)}>
+                    <Avatar entity={u} title={entityName(u)} size={38} />
+                    <span className="dialog-title grow">{entityName(u)}</span>
+                    <span className={`check ${on ? "on" : ""}`}>{on ? "✓" : ""}</span>
+                  </button>
+                );
+              })}
+              {!list.length && <p className="muted pad">Aucun contact.</p>}
+            </div>
+          </>
+        )}
+
+        {error && <p className="error pad">{error}</p>}
+        <div className="modal-actions">
+          <button className="primary" disabled={!ok || busy} onClick={create}>
+            {busy ? "Création…" : "Créer"}
+          </button>
         </div>
       </div>
     </div>

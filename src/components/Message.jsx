@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { downloadFile, getMessagesByIds, loadFullMedia, loadThumb } from "../telegram.js";
+import { downloadFile, getMessagesByIds, loadFullMedia, loadMediaBytes, loadThumb } from "../telegram.js";
 import { formatClock } from "../utils.js";
 import { QUICK_REACTIONS } from "../emojis.js";
 
@@ -16,155 +16,6 @@ function Linkify({ text }) {
       <React.Fragment key={i}>{p}</React.Fragment>
     )
   );
-}
-
-const SAFE_SCHEME = /^(https?:|mailto:|tel:)/i;
-
-function hostOf(u) {
-  try {
-    return new URL(/^[a-z]+:/i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-}
-
-function Spoiler({ children }) {
-  const [shown, setShown] = useState(false);
-  return (
-    <span className={`ent-spoiler ${shown ? "shown" : ""}`} onClick={() => setShown(true)}>
-      {children}
-    </span>
-  );
-}
-
-function copyText(t) {
-  navigator.clipboard?.writeText(t).catch(() => {});
-}
-
-// Affiche le texte avec la mise en forme Telegram (gras, italique, code, liens, mentions…)
-function RichText({ text, entities, onCommand, onSearchTag, onMention }) {
-  const ents = (entities || []).filter((e) => e && e.length > 0);
-  if (!ents.length) return <Linkify text={text} />;
-
-  const cuts = new Set([0, text.length]);
-  ents.forEach((e) => {
-    cuts.add(Math.max(0, Math.min(text.length, e.offset)));
-    cuts.add(Math.max(0, Math.min(text.length, e.offset + e.length)));
-  });
-  const points = [...cuts].sort((a, b) => a - b);
-
-  const out = [];
-  for (let k = 0; k < points.length - 1; k++) {
-    const a = points[k];
-    const b = points[k + 1];
-    if (a === b) continue;
-    // Les blocs (code, citation) vont déjà à la ligne : on retire le saut de ligne en double autour d'eux
-    const isBlockRun = (x, y) =>
-      ents.some((e) => (e.className === "MessageEntityPre" || e.className === "MessageEntityBlockquote") && e.offset <= x && e.offset + e.length >= y);
-    let chunk = text.slice(a, b);
-    if (!isBlockRun(a, b)) {
-      if (k + 1 < points.length && isBlockRun(b, points[k + 1]) && chunk.endsWith("\n")) chunk = chunk.slice(0, -1);
-      if (k > 0 && isBlockRun(points[k - 1], a) && chunk.startsWith("\n")) chunk = chunk.slice(1);
-    }
-    if (!chunk) continue;
-    const active = ents.filter((e) => e.offset <= a && e.offset + e.length >= b);
-    const name = (e) => e.className;
-    const has = (n) => active.find((e) => name(e) === n);
-
-    let node = chunk;
-    const link = has("MessageEntityTextUrl");
-    const url = has("MessageEntityUrl");
-    const mention = has("MessageEntityMention");
-    const email = has("MessageEntityEmail");
-    const phone = has("MessageEntityPhone");
-    const tag = has("MessageEntityHashtag") || has("MessageEntityCashtag");
-    const cmd = has("MessageEntityBotCommand");
-    const insideCode = has("MessageEntityCode") || has("MessageEntityPre");
-
-    if (link) {
-      const href = link.url;
-      node = SAFE_SCHEME.test(href) ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noreferrer noopener"
-          title={href}
-          onClick={(ev) => {
-            const looksLikeUrl = /^[^\s]+\.[^\s]{2,}$/.test(chunk.trim());
-            if (looksLikeUrl && hostOf(chunk) && hostOf(chunk) !== hostOf(href)) {
-              if (!window.confirm(`Ce lien mène en réalité à :\n${href}\n\nContinuer ?`)) ev.preventDefault();
-            }
-          }}
-        >
-          {chunk}
-        </a>
-      ) : (
-        chunk
-      );
-    } else if (url) {
-      const full = text.slice(url.offset, url.offset + url.length);
-      const href = /^[a-z]+:\/\//i.test(full) ? full : `https://${full}`;
-      node = SAFE_SCHEME.test(href) ? (
-        <a href={href} target="_blank" rel="noreferrer noopener">
-          {chunk}
-        </a>
-      ) : (
-        chunk
-      );
-    } else if (mention) {
-      const name2 = text.slice(mention.offset, mention.offset + mention.length).replace(/^@/, "");
-      node = (
-        <button type="button" className="ent-tag ent-mention" onClick={() => onMention?.(name2)}>
-          {chunk}
-        </button>
-      );
-    } else if (has("MessageEntityMentionName")) {
-      node = <span className="ent-mention">{chunk}</span>;
-    } else if (email) {
-      node = <a href={`mailto:${text.slice(email.offset, email.offset + email.length)}`}>{chunk}</a>;
-    } else if (phone) {
-      node = <a href={`tel:${text.slice(phone.offset, phone.offset + phone.length).replace(/[^+\d]/g, "")}`}>{chunk}</a>;
-    } else if (tag) {
-      const t = text.slice(tag.offset, tag.offset + tag.length);
-      node = (
-        <button type="button" className="ent-tag" onClick={() => onSearchTag?.(t)}>
-          {chunk}
-        </button>
-      );
-    } else if (cmd) {
-      const t = text.slice(cmd.offset, cmd.offset + cmd.length);
-      node = (
-        <button type="button" className="ent-tag" onClick={() => onCommand?.(t)}>
-          {chunk}
-        </button>
-      );
-    } else if (!insideCode) {
-      node = <Linkify text={chunk} />;
-    }
-
-    if (has("MessageEntityBold")) node = <b>{node}</b>;
-    if (has("MessageEntityItalic")) node = <i>{node}</i>;
-    if (has("MessageEntityUnderline")) node = <u>{node}</u>;
-    if (has("MessageEntityStrike")) node = <s>{node}</s>;
-    if (has("MessageEntityCode")) {
-      node = (
-        <code className="ent-code" title="Toucher pour copier" onClick={() => copyText(chunk)}>
-          {node}
-        </code>
-      );
-    }
-    if (has("MessageEntityPre")) {
-      node = (
-        <pre className="ent-pre" title="Toucher pour copier" onClick={() => copyText(chunk)}>
-          {node}
-        </pre>
-      );
-    }
-    if (has("MessageEntityBlockquote")) node = <blockquote className="ent-quote">{node}</blockquote>;
-    if (has("MessageEntitySpoiler")) node = <Spoiler>{node}</Spoiler>;
-    out.push(<React.Fragment key={k}>{node}</React.Fragment>);
-  }
-  return out;
 }
 
 function Player({ message, kind }) {
@@ -246,6 +97,99 @@ function Media({ message, onOpenImage }) {
   return null;
 }
 
+// Sticker animé Telegram (.tgs = animation Lottie compressée) : la bibliothèque est chargée à la demande
+function LottieSticker({ message }) {
+  const ref = useRef(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    let anim = null;
+    (async () => {
+      try {
+        const [lot, pk, buf] = await Promise.all([
+          import("lottie-web/build/player/lottie_light"),
+          import("pako"),
+          loadMediaBytes(message),
+        ]);
+        if (!alive || !buf) return;
+        const lottie = lot.default || lot;
+        const ungzip = pk.ungzip || pk.default?.ungzip;
+        const data = JSON.parse(ungzip(buf, { to: "string" }));
+        anim = lottie.loadAnimation({ container: ref.current, renderer: "svg", loop: true, autoplay: true, animationData: data });
+      } catch {
+        if (alive) setFailed(true);
+      }
+    })();
+    return () => {
+      alive = false;
+      anim?.destroy();
+    };
+  }, [message.id]);
+
+  return failed ? <div className="media-placeholder">Sticker animé</div> : <div className="sticker lottie" ref={ref} />;
+}
+
+// GIF et stickers vidéo : lecture automatique en boucle, sans son
+function LoopVideo({ message, className }) {
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    loadFullMedia(message).then((u) => alive && setSrc(u)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [message.id]);
+  return src ? (
+    <video className={className} src={src} autoPlay loop muted playsInline />
+  ) : (
+    <div className="media-placeholder">Chargement…</div>
+  );
+}
+
+function StaticSticker({ message }) {
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    loadFullMedia(message).then((u) => alive && setSrc(u)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [message.id]);
+  return src ? <img className="sticker" src={src} alt="" /> : <div className="media-placeholder">…</div>;
+}
+
+function StickerMedia({ message }) {
+  const mime = message.file?.mimeType || message.document?.mimeType || "";
+  if (mime === "application/x-tgsticker") return <LottieSticker message={message} />;
+  if (mime.startsWith("video/")) return <LoopVideo message={message} className="sticker" />;
+  return <StaticSticker message={message} />;
+}
+
+// Carte d'aperçu d'un lien (titre, description, image), comme dans Telegram
+function LinkPreview({ message, web }) {
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    if (web.photo) loadThumb(message).then((u) => alive && setSrc(u)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [message.id]);
+
+  return (
+    <a className="link-card" href={web.url} target="_blank" rel="noreferrer noopener">
+      <div className="lc-text">
+        {web.siteName && <b className="lc-site">{web.siteName}</b>}
+        {web.title && <span className="lc-title">{web.title}</span>}
+        {web.description && <span className="lc-desc">{web.description}</span>}
+        {!web.title && !web.siteName && <span className="lc-desc">{web.displayUrl || web.url}</span>}
+      </div>
+      {src && <img className="lc-img" src={src} alt="" />}
+    </a>
+  );
+}
+
 function ReplyPreview({ message, entity, onJumpTo }) {
   const id = message.replyTo?.replyToMsgId;
   const [m, setM] = useState(id ? replyCache.get(`${entity.id}_${id}`) : null);
@@ -274,13 +218,14 @@ function ReplyPreview({ message, entity, onJumpTo }) {
   );
 }
 
-export default function Message({ message, album, entity, showSender, highlight, handlers }) {
-  const { onReply, onEdit, onDelete, onForward, onReact, onOpenImage, onJumpTo, onCommand, onSearchTag, onMention } = handlers;
+export default function Message({ message, entity, showSender, highlight, handlers }) {
+  const { onReply, onEdit, onDelete, onForward, onReact, onOpenImage, onJumpTo } = handlers;
   const [menu, setMenu] = useState(false);
   const ref = useRef(null);
   const out = message.out;
   const sender = showSender && !out ? message.sender?.firstName || message.sender?.title : null;
   const reactions = message.reactions?.results || [];
+  const web = message.webPreview && message.webPreview.className === "WebPage" ? message.webPreview : null;
 
   useEffect(() => {
     if (!menu) return;
@@ -299,7 +244,7 @@ export default function Message({ message, album, entity, showSender, highlight,
   };
 
   return (
-    <div id={`msg-${message.id}`} className={`msg ${out ? "out" : "in"} ${highlight ? "flash" : ""}`}>
+    <div id={`msg-${message.id}`} className={`msg ${out ? "out" : "in"} ${highlight ? "flash" : ""} ${message.sticker && !message.message ? "sticker-msg" : ""}`}>
       <div className="bubble" ref={ref}>
         <button className="more" onClick={() => setMenu((v) => !v)} aria-label="Actions">
           ⋯
@@ -320,7 +265,7 @@ export default function Message({ message, album, entity, showSender, highlight,
             )}
             <button onClick={act(() => onForward(message))}>↪ Transférer</button>
             {out && message.message && !message.media && <button onClick={act(() => onEdit(message))}>✎ Modifier</button>}
-            <button className="danger" onClick={act(() => onDelete(message, album))}>
+            <button className="danger" onClick={act(() => onDelete(message))}>
               🗑 Supprimer
             </button>
           </div>
@@ -329,22 +274,20 @@ export default function Message({ message, album, entity, showSender, highlight,
         {sender && <div className="sender">{sender}</div>}
         {message.fwdFrom && <div className="fwd">↪ Message transféré</div>}
         <ReplyPreview message={message} entity={entity} onJumpTo={onJumpTo} />
-        {album && album.length > 1 ? (
-          <div className={`album n${Math.min(album.length, 10)}`}>
-            {album.map((m) => (
-              <div className="album-cell" key={m.id}>
-                <Media message={m} onOpenImage={onOpenImage} />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <Media message={message} onOpenImage={onOpenImage} />
-        )}
+        {!web &&
+          (message.sticker ? (
+            <StickerMedia message={message} />
+          ) : message.gif ? (
+            <LoopVideo message={message} className="media-img" />
+          ) : (
+            <Media message={message} onOpenImage={onOpenImage} />
+          ))}
         {message.message && (
           <div className="text">
-            <RichText text={message.message} entities={message.entities} onCommand={onCommand} onSearchTag={onSearchTag} onMention={onMention} />
+            <Linkify text={message.message} />
           </div>
         )}
+        {web && <LinkPreview message={message} web={web} />}
         <div className="meta">
           {message.editDate ? "modifié · " : ""}
           {formatClock(message.date)}
