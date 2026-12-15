@@ -5,12 +5,17 @@ import {
   forwardMessage,
   getMessages,
   getMessagesAfter,
+  getMessagesByIds,
   markRead,
   sendDocument,
   sendFile,
   sendReaction,
   sendText,
   sendVoice,
+  sendPoll,
+  votePoll,
+  sendLocation,
+  sendContact,
   statusText,
 } from "../telegram.js";
 import { on } from "../bus.js";
@@ -314,6 +319,11 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
           })
         );
       }),
+    onVote: (m, option) => guard(async () => {
+      await votePoll(entity, m.id, option);
+      const fresh = await getMessagesByIds(entity, [m.id]);
+      if (fresh[0]) setMessages((prev) => prev.map((x) => x.id === m.id ? fresh[0] : x));
+    }),
     onOpenImage: setLightbox,
     onJumpTo: jumpTo,
   };
@@ -342,6 +352,21 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
       setReplyTo(null);
       addSent(sent);
     });
+  const sendP = (question, choices, multiple) => guard(async () => {
+    const sent = await sendPoll(entity, question, choices, multiple, replyTo?.id);
+    setReplyTo(null);
+    addSent(sent);
+  });
+  const sendL = ({ latitude, longitude }) => guard(async () => {
+    const sent = await sendLocation(entity, latitude, longitude, replyTo?.id);
+    setReplyTo(null);
+    addSent(sent);
+  });
+  const sendC = (contact) => guard(async () => {
+    const sent = await sendContact(entity, contact, replyTo?.id);
+    setReplyTo(null);
+    addSent(sent);
+  });
   const doEdit = (m, text) =>
     guard(async () => {
       const upd = await editMessage(entity, m.id, text);
@@ -461,6 +486,9 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
             onSendText={sendT}
             onSendFile={sendF}
             onSendVoice={sendV}
+            onSendPoll={sendP}
+            onSendLocation={sendL}
+            onSendContact={sendC}
             onEdit={doEdit}
           />
         ) : (

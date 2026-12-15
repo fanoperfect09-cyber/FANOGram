@@ -506,3 +506,55 @@ button.primary.slim { width: auto; padding: 9px 22px; margin-top: 12px; }
 video.media-img { max-width: 260px; }
 .gif-pane .search { flex: none; }
 .gif-grid, .sticker-grid { min-height: 0; }
+
+/* Étape 8 : sondages, position et contacts */
+.extra-menu {
+  display: flex; flex-direction: column; gap: 2px; padding: 7px;
+  margin: 0 12px 8px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,.12);
+}
+.extra-menu button, .feature-link {
+  border: 0; background: transparent; color: var(--text); text-align: left;
+  padding: 10px 12px; border-radius: 8px; font: inherit;
+}
+.extra-menu button:hover, .feature-link:hover { background: var(--bg); }
+.feature-overlay {
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center;
+  justify-content: center; padding: 18px; background: rgba(0,0,0,.48);
+}
+.feature-modal {
+  width: min(100%, 420px); max-height: 82vh; overflow: auto; display: flex;
+  flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px;
+  background: var(--bg); color: var(--text); box-shadow: 0 16px 50px rgba(0,0,0,.25);
+}
+.feature-head { display: flex; align-items: center; justify-content: space-between; font-size: 17px; }
+.feature-head button, .poll-input-row button { border: 0; background: transparent; color: var(--muted); padding: 6px; }
+.feature-modal input:not([type="checkbox"]) {
+  width: 100%; min-width: 0; box-sizing: border-box; padding: 12px;
+  border: 1px solid var(--line); border-radius: 9px; color: var(--text); background: var(--panel);
+}
+.poll-input-row { display: flex; gap: 6px; align-items: center; }
+.poll-input-row input { flex: 1; }
+.feature-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.feature-primary { border: 0; border-radius: 10px; padding: 12px; color: white; background: var(--blue); font-weight: 600; }
+.feature-primary:disabled { opacity: .45; }
+.share-contact-list { overflow: auto; display: flex; flex-direction: column; }
+.share-contact-list button { display: flex; gap: 10px; align-items: center; text-align: left; border: 0; background: transparent; color: var(--text); padding: 10px 4px; }
+.share-contact-list button span:nth-child(2) { display: flex; flex-direction: column; gap: 2px; }
+.share-contact-list small, .structured-card small { color: var(--muted); }
+.contact-avatar { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--panel); color: var(--blue); font-weight: 700; }
+.poll-card { min-width: min(260px, 65vw); }
+.poll-label { color: var(--blue); font-size: 10px; font-weight: 700; letter-spacing: .06em; margin-bottom: 7px; }
+.poll-question { display: block; margin-bottom: 10px; }
+.poll-options { display: flex; flex-direction: column; gap: 7px; }
+.poll-option { display: block; width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 9px; color: var(--text); background: var(--panel); text-align: left; }
+.poll-option:disabled { opacity: 1; }
+.poll-option.chosen { border-color: var(--blue); }
+.poll-option-top { display: flex; justify-content: space-between; gap: 8px; }
+.poll-bar { display: block; height: 4px; margin-top: 7px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.poll-bar i { display: block; height: 100%; border-radius: inherit; background: var(--blue); }
+.poll-foot { color: var(--muted); font-size: 11px; margin-top: 9px; }
+.structured-card { display: flex; align-items: center; gap: 10px; min-width: 190px; padding: 9px; border-radius: 10px; background: var(--panel); color: inherit; text-decoration: none; }
+.structured-card > span:nth-child(2) { display: flex; flex-direction: column; gap: 3px; }
+.structured-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--bg); font-size: 20px; }
+.contact-call { margin-left: auto; color: var(--blue); font-size: 12px; }

@@ -1,18 +1,26 @@
 import React, { useEffect, useRef, useState } from "react";
 import MediaPicker from "./MediaPicker.jsx";
 import { getDraft, setDraft } from "../drafts.js";
+import { getContacts, entityName } from "../telegram.js";
 
 function pickMime() {
   const opts = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/mp4"];
   return opts.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
 }
 
-export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing, onCancel, onSendText, onSendFile, onSendVoice, onEdit, busy }) {
+export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing, onCancel, onSendText, onSendFile, onSendVoice, onSendPoll, onSendLocation, onSendContact, onEdit, busy }) {
   const [text, setText] = useState(() => getDraft(draftKey));
   const textRef = useRef(text);
   const stash = useRef("");
   const stashed = useRef(false);
   const [emoji, setEmoji] = useState(false);
+  const [extras, setExtras] = useState(false);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState("");
+  const [pollChoices, setPollChoices] = useState(["", ""]);
+  const [contactsOpen, setContactsOpen] = useState(false);
+  const [contacts, setContacts] = useState([]);
+  const [contactsLoading, setContactsLoading] = useState(false);
   const [rec, setRec] = useState(null); // { seconds }
   const fileRef = useRef(null);
   const inputRef = useRef(null);
@@ -106,6 +114,39 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
     }
   }
 
+  async function shareLocation() {
+    setExtras(false);
+    if (!navigator.geolocation) return alert("La localisation n'est pas disponible sur cet appareil.");
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => onSendLocation({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+      () => alert("Position inaccessible. Autorisez la localisation puis réessayez."),
+      { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
+    );
+  }
+
+  async function openContacts() {
+    setExtras(false);
+    setContactsOpen(true);
+    setContactsLoading(true);
+    try {
+      const list = await getContacts();
+      setContacts(list.filter((u) => u.phone).sort((a, b) => entityName(a).localeCompare(entityName(b), "fr")));
+    } catch {
+      setContacts([]);
+    } finally {
+      setContactsLoading(false);
+    }
+  }
+
+  async function submitPoll(e) {
+    e.preventDefault();
+    const choices = pollChoices.map((v) => v.trim()).filter(Boolean);
+    await onSendPoll(pollQuestion, choices, false);
+    setPollOpen(false);
+    setPollQuestion("");
+    setPollChoices(["", ""]);
+  }
+
   function stopRec(cancel) {
     const r = recRef.current;
     r.cancelled = cancel;
@@ -157,8 +198,46 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
           }}
         />
       )}
+      {extras && (
+        <div className="extra-menu">
+          <button type="button" onClick={() => { setExtras(false); setPollOpen(true); }}>📊 Créer un sondage</button>
+          <button type="button" onClick={shareLocation}>📍 Envoyer ma position</button>
+          <button type="button" onClick={openContacts}>👤 Partager un contact</button>
+        </div>
+      )}
+      {pollOpen && (
+        <div className="feature-overlay" onClick={() => setPollOpen(false)}>
+          <form className="feature-modal" onClick={(e) => e.stopPropagation()} onSubmit={submitPoll}>
+            <div className="feature-head"><b>Nouveau sondage</b><button type="button" onClick={() => setPollOpen(false)}>✕</button></div>
+            <input value={pollQuestion} onChange={(e) => setPollQuestion(e.target.value)} placeholder="Posez votre question" maxLength={255} required />
+            {pollChoices.map((choice, i) => (
+              <div className="poll-input-row" key={i}>
+                <input value={choice} onChange={(e) => setPollChoices((old) => old.map((v, j) => j === i ? e.target.value : v))} placeholder={`Réponse ${i + 1}`} maxLength={100} />
+                {pollChoices.length > 2 && <button type="button" onClick={() => setPollChoices((old) => old.filter((_, j) => j !== i))}>✕</button>}
+              </div>
+            ))}
+            {pollChoices.length < 10 && <button type="button" className="feature-link" onClick={() => setPollChoices((old) => [...old, ""])}>＋ Ajouter une réponse</button>}
+            <button className="feature-primary" disabled={busy || !pollQuestion.trim() || pollChoices.filter((v) => v.trim()).length < 2}>Envoyer le sondage</button>
+          </form>
+        </div>
+      )}
+      {contactsOpen && (
+        <div className="feature-overlay" onClick={() => setContactsOpen(false)}>
+          <div className="feature-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="feature-head"><b>Partager un contact</b><button type="button" onClick={() => setContactsOpen(false)}>✕</button></div>
+            {contactsLoading ? <p className="muted">Chargement des contacts…</p> : contacts.length ? (
+              <div className="share-contact-list">{contacts.map((u) => (
+                <button type="button" key={String(u.id)} onClick={async () => { await onSendContact({ phone: u.phone, firstName: u.firstName, lastName: u.lastName }); setContactsOpen(false); }}>
+                  <span className="contact-avatar">{(u.firstName || "?").slice(0, 1)}</span><span><b>{entityName(u)}</b><small>{u.phone}</small></span>
+                </button>
+              ))}</div>
+            ) : <p className="muted">Aucun contact avec numéro disponible.</p>}
+          </div>
+        </div>
+      )}
       <form className="composer" onSubmit={submit}>
         <input type="file" ref={fileRef} onChange={onFile} hidden />
+        <button type="button" className="icon-btn" onClick={() => setExtras((v) => !v)} aria-label="Autres options" title="Sondage, position, contact">＋</button>
         <button type="button" className="icon-btn" onClick={() => setEmoji((v) => !v)} aria-label="Emojis, stickers et GIF">
           😊
         </button>

@@ -218,8 +218,63 @@ function ReplyPreview({ message, entity, onJumpTo }) {
   );
 }
 
+
+function optionKey(value) {
+  if (!value) return "";
+  return Array.from(value).join(",");
+}
+
+function PollCard({ message, onVote }) {
+  const media = message.media;
+  const poll = media?.poll;
+  const results = media?.results;
+  if (!poll) return null;
+  const answers = poll.answers || [];
+  const counts = results?.results || [];
+  const total = Number(results?.totalVoters || counts.reduce((sum, r) => sum + (r.voters || 0), 0));
+  const voted = counts.some((r) => r.chosen);
+  const closed = Boolean(poll.closed);
+  return (
+    <div className="poll-card">
+      <div className="poll-label">📊 SONDAGE {poll.publicVoters ? "PUBLIC" : "ANONYME"}</div>
+      <b className="poll-question">{poll.question?.text || poll.question || "Sondage"}</b>
+      <div className="poll-options">
+        {answers.map((answer, i) => {
+          const stat = counts.find((r) => optionKey(r.option) === optionKey(answer.option));
+          const votes = Number(stat?.voters || 0);
+          const percent = total ? Math.round((votes / total) * 100) : 0;
+          return (
+            <button key={optionKey(answer.option) || i} type="button" className={`poll-option ${stat?.chosen ? "chosen" : ""}`} disabled={closed || voted || !onVote} onClick={() => onVote(message, answer.option)}>
+              <span className="poll-option-top"><span>{stat?.chosen ? "● " : "◯ "}{answer.text}</span><b>{total ? `${percent}%` : ""}</b></span>
+              {total > 0 && <span className="poll-bar"><i style={{ width: `${percent}%` }} /></span>}
+            </button>
+          );
+        })}
+      </div>
+      <div className="poll-foot">{total} vote{total > 1 ? "s" : ""}{closed ? " · Terminé" : voted ? " · Votre vote est enregistré" : " · Touchez une réponse pour voter"}</div>
+    </div>
+  );
+}
+
+function StructuredMedia({ message, onVote }) {
+  const media = message.media;
+  if (!media) return null;
+  if (media.className === "MessageMediaPoll") return <PollCard message={message} onVote={onVote} />;
+  if (media.className === "MessageMediaGeo" || media.className === "MessageMediaGeoLive") {
+    const geo = media.geo;
+    if (!geo || !Number.isFinite(Number(geo.lat)) || !Number.isFinite(Number(geo.long))) return <div className="structured-card">📍 Position partagée</div>;
+    const url = `https://www.openstreetmap.org/?mlat=${geo.lat}&mlon=${geo.long}#map=16/${geo.lat}/${geo.long}`;
+    return <a className="structured-card" href={url} target="_blank" rel="noreferrer noopener"><span className="structured-icon">📍</span><span><b>Position partagée</b><small>Ouvrir la carte</small></span></a>;
+  }
+  if (media.className === "MessageMediaContact") {
+    const name = [media.firstName, media.lastName].filter(Boolean).join(" ") || "Contact";
+    return <div className="structured-card"><span className="structured-icon">👤</span><span><b>{name}</b><small>{media.phoneNumber}</small></span>{media.phoneNumber && <a className="contact-call" href={`tel:${media.phoneNumber}`}>Appeler</a>}</div>;
+  }
+  return null;
+}
+
 export default function Message({ message, entity, showSender, highlight, handlers }) {
-  const { onReply, onEdit, onDelete, onForward, onReact, onOpenImage, onJumpTo } = handlers;
+  const { onReply, onEdit, onDelete, onForward, onReact, onOpenImage, onJumpTo, onVote } = handlers;
   const [menu, setMenu] = useState(false);
   const ref = useRef(null);
   const out = message.out;
@@ -274,7 +329,8 @@ export default function Message({ message, entity, showSender, highlight, handle
         {sender && <div className="sender">{sender}</div>}
         {message.fwdFrom && <div className="fwd">↪ Message transféré</div>}
         <ReplyPreview message={message} entity={entity} onJumpTo={onJumpTo} />
-        {!web &&
+        {!web && <StructuredMedia message={message} onVote={onVote} />}
+        {!web && !["MessageMediaPoll", "MessageMediaGeo", "MessageMediaGeoLive", "MessageMediaContact"].includes(message.media?.className) &&
           (message.sticker ? (
             <StickerMedia message={message} />
           ) : message.gif ? (

@@ -74,6 +74,13 @@ export function humanError(e) {
     PINNED_DIALOGS_TOO_MUCH: "Trop de discussions épinglées (5 maximum sans Telegram Premium).",
     FOLDER_ID_INVALID: "Action impossible sur ce dossier.",
     API_ID_INVALID: "API ID / API Hash invalides : vérifiez vos variables d'environnement.",
+    CHAT_SEND_POLL_FORBIDDEN: "Les sondages ne sont pas autorisés dans cette discussion.",
+    POLL_QUESTION_INVALID: "La question du sondage n'est pas valide.",
+    POLL_ANSWERS_INVALID: "Les réponses du sondage ne sont pas valides.",
+    POLL_OPTION_DUPLICATE: "Les réponses du sondage doivent être différentes.",
+    MESSAGE_POLL_CLOSED: "Ce sondage est terminé.",
+    OPTION_INVALID: "Cette réponse n'est plus disponible.",
+    PEER_ID_INVALID: "Cette discussion n'est pas accessible.",
   };
   for (const k of Object.keys(map)) if (m.includes(k)) return map[k];
   if (/FLOOD/.test(m)) return "Trop de requêtes, patientez un moment avant de réessayer.";

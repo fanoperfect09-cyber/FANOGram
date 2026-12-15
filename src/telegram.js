@@ -222,6 +222,71 @@ export async function getMessagesByIds(entity, ids) {
   return Array.from(msgs).filter(Boolean);
 }
 
+// --- Sondages, position et partage de contacts ---
+async function sendStructuredMedia(entity, media, replyTo) {
+  const c = await createClient();
+  const peer = await c.getInputEntity(entity);
+  const request = new Api.messages.SendMedia({
+    peer,
+    media,
+    message: "",
+    randomId: generateRandomBigInt(),
+    ...(replyTo ? { replyToMsgId: replyTo } : {}),
+  });
+  const result = await c.invoke(request);
+  return c._getResponseMessage(request, result, entity);
+}
+
+export async function sendPoll(entity, question, choices, multipleChoice = false, replyTo) {
+  const cleanQuestion = String(question || "").trim();
+  const answers = (choices || []).map((v) => String(v || "").trim()).filter(Boolean);
+  if (!cleanQuestion) throw new Error("Écris une question pour le sondage.");
+  if (answers.length < 2 || answers.length > 10) throw new Error("Un sondage doit avoir entre 2 et 10 réponses.");
+  if (new Set(answers.map((v) => v.toLocaleLowerCase())).size !== answers.length) throw new Error("Les réponses du sondage doivent être différentes.");
+  const poll = new Api.Poll({
+    id: generateRandomBigInt(),
+    question: cleanQuestion,
+    answers: answers.map((text, i) => new Api.PollAnswer({ text, option: Buffer.from([i]) })),
+    publicVoters: false,
+    multipleChoice: Boolean(multipleChoice),
+    quiz: false,
+  });
+  return sendStructuredMedia(entity, new Api.InputMediaPoll({ poll }), replyTo);
+}
+
+export async function votePoll(entity, messageId, options) {
+  const c = await createClient();
+  return c.invoke(new Api.messages.SendVote({
+    peer: await c.getInputEntity(entity),
+    msgId: messageId,
+    options: (Array.isArray(options) ? options : [options]).map((v) => Buffer.from(v)),
+  }));
+}
+
+export async function sendLocation(entity, latitude, longitude, replyTo) {
+  const lat = Number(latitude);
+  const long = Number(longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(long) || Math.abs(lat) > 90 || Math.abs(long) > 180) {
+    throw new Error("La position reçue n'est pas valide.");
+  }
+  return sendStructuredMedia(entity, new Api.InputMediaGeoPoint({
+    geoPoint: new Api.InputGeoPoint({ lat, long }),
+  }), replyTo);
+}
+
+export async function sendContact(entity, contact, replyTo) {
+  const phone = String(contact?.phone || "").trim();
+  const firstName = String(contact?.firstName || contact?.first_name || "Contact").trim();
+  const lastName = String(contact?.lastName || contact?.last_name || "").trim();
+  if (!phone) throw new Error("Ce contact ne possède pas de numéro partageable.");
+  return sendStructuredMedia(entity, new Api.InputMediaContact({
+    phoneNumber: phone,
+    firstName: firstName || "Contact",
+    lastName,
+    vcard: "",
+  }), replyTo);
+}
+
 export async function sendText(entity, text, replyTo) {
   const c = await createClient();
   const opts = { message: text };
