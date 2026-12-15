@@ -1,4 +1,6 @@
 import { TelegramClient, Api } from "telegram";
+import { CustomFile } from "telegram/client/uploads";
+import { Buffer } from "buffer";
 import { StringSession } from "telegram/sessions";
 import { NewMessage } from "telegram/events";
 import { EditedMessage } from "telegram/events/EditedMessage";
@@ -23,10 +25,8 @@ export async function createClient() {
   if (client) return client;
   const saved = localStorage.getItem(SESSION_KEY) || "";
   client = new TelegramClient(new StringSession(saved), API_ID, API_HASH, {
-    connectionRetries: 3,
+    connectionRetries: 5,
     useWSS: true,
-    requestRetries: 2,
-    downloadRetries: 1,
   });
   await client.connect();
   return client;
@@ -199,18 +199,18 @@ export function previewOf(m) {
 }
 
 // offsetId : charge les messages plus anciens que cet id (défilement vers le haut)
-export async function getMessages(entity, limit = 20, offsetId = 0) {
+export async function getMessages(entity, limit = 40, offsetId = 0) {
   const c = await createClient();
-  const opts = { limit: Math.min(40, Math.max(1, Number(limit) || 20)) };
+  const opts = { limit };
   if (offsetId) opts.offsetId = offsetId;
   const msgs = await c.getMessages(entity, opts);
   return Array.from(msgs).reverse();
 }
 
 // Messages plus RÉCENTS que afterId (du plus ancien au plus récent)
-export async function getMessagesAfter(entity, afterId, limit = 20) {
+export async function getMessagesAfter(entity, afterId, limit = 40) {
   const c = await createClient();
-  const msgs = await c.getMessages(entity, { limit: Math.min(40, Math.max(1, Number(limit) || 20)), offsetId: afterId, reverse: true });
+  const msgs = await c.getMessages(entity, { limit, offsetId: afterId, reverse: true });
   return Array.from(msgs)
     .filter((m) => m && m.id > afterId)
     .sort((a, b) => a.id - b.id);
@@ -240,16 +240,30 @@ export async function sendFile(entity, file, caption = "", replyTo) {
 export async function sendVoice(entity, blob, duration, replyTo) {
   const c = await createClient();
   if (!blob || !blob.size) throw new Error("Le message vocal est vide.");
-  const type = (blob.type || "audio/webm").split(";")[0].toLowerCase();
-  const ext = type.includes("ogg") ? "ogg" : type.includes("mp4") ? "m4a" : type.includes("wav") ? "wav" : "webm";
-  const file = new File([blob], `vocal.${ext}`, { type });
+
+  // Utiliser CustomFile + Buffer évite l'erreur GramJS
+  // « Cannot use [object File] as file » rencontrée sur certains navigateurs mobiles.
+  const mimeType = (blob.type || "audio/webm").split(";")[0].toLowerCase();
+  const ext = mimeType.includes("ogg") ? "ogg"
+    : mimeType.includes("mp4") ? "m4a"
+    : mimeType.includes("wav") ? "wav"
+    : "webm";
+  const bytes = await blob.arrayBuffer();
+  const buffer = Buffer.from(bytes);
+  const file = new CustomFile(`vocal.${ext}`, buffer.length, "", buffer);
+
   const opts = {
     file,
-    mimeType: type,
+    mimeType,
     voiceNote: true,
     forceDocument: false,
     workers: 1,
-    attributes: [new Api.DocumentAttributeAudio({ voice: true, duration: Math.max(1, Math.round(duration)) })],
+    attributes: [
+      new Api.DocumentAttributeAudio({
+        voice: true,
+        duration: Math.max(1, Math.round(duration)),
+      }),
+    ],
   };
   if (replyTo) opts.replyTo = replyTo;
   return c.sendFile(entity, opts);
@@ -688,67 +702,6 @@ export async function createChannel(title, about = "") {
   const r = await c.invoke(new Api.channels.CreateChannel({ title, about, broadcast: true }));
   const chat = r.chats?.[0];
   return chat ? `-100${chat.id}` : null;
-}
-
-
-
-// --- Gestion des groupes : membres, rôles et invitations ---
-export async function getGroupMembers(entity, limit = 200) {
-  const c = await createClient();
-  let participants = [];
-  let users = [];
-  if (entity.className === "Channel") {
-    const r = await c.invoke(new Api.channels.GetParticipants({ channel: entity, filter: new Api.ChannelParticipantsRecent(), offset: 0, limit, hash: bigInt(0) }));
-    participants = r.participants || []; users = r.users || [];
-  } else if (entity.className === "Chat") {
-    const r = await c.invoke(new Api.messages.GetFullChat({ chatId: entity.id }));
-    participants = r.fullChat?.participants?.participants || []; users = r.users || [];
-  } else return [];
-  const byId = new Map(users.map((u) => [String(u.id), u]));
-  return participants.map((participant) => {
-    const userId = participant.userId ?? participant.peer?.userId;
-    const user = byId.get(String(userId));
-    if (!user) return null;
-    const roleClass = participant.className || "";
-    return { user, id: String(user.id), name: entityName(user), role: /Creator/.test(roleClass) ? "Créateur" : /Admin/.test(roleClass) ? "Administrateur" : "Membre", canManage: /Creator/.test(roleClass) };
-  }).filter(Boolean);
-}
-
-export async function addGroupMembers(entity, users) {
-  const c = await createClient();
-  if (!users?.length) throw new Error("Sélectionnez au moins un contact.");
-  if (entity.className === "Channel") return c.invoke(new Api.channels.InviteToChannel({ channel: entity, users }));
-  if (entity.className === "Chat") {
-    for (const user of users) await c.invoke(new Api.messages.AddChatUser({ chatId: entity.id, userId: user, fwdLimit: 0 }));
-    return true;
-  }
-  throw new Error("Cette discussion n'est pas un groupe.");
-}
-
-export async function removeGroupMember(entity, user) {
-  const c = await createClient();
-  if (entity.className === "Channel") {
-    await c.invoke(new Api.channels.EditBanned({ channel: entity, participant: user, bannedRights: new Api.ChatBannedRights({ untilDate: 0, viewMessages: true }) }));
-    // Telegram exige de lever immédiatement l'interdiction après l'expulsion,
-    // sinon le membre serait banni et ne pourrait plus rejoindre le groupe.
-    return c.invoke(new Api.channels.EditBanned({ channel: entity, participant: user, bannedRights: new Api.ChatBannedRights({ untilDate: 0 }) }));
-  }
-  if (entity.className === "Chat") return c.invoke(new Api.messages.DeleteChatUser({ chatId: entity.id, userId: user }));
-  throw new Error("Cette discussion n'est pas un groupe.");
-}
-
-export async function setGroupAdmin(entity, user, promote) {
-  const c = await createClient();
-  if (entity.className === "Channel") return c.invoke(new Api.channels.EditAdmin({ channel: entity, userId: user, adminRights: new Api.ChatAdminRights({ changeInfo: !!promote, postMessages: false, editMessages: false, deleteMessages: !!promote, banUsers: !!promote, inviteUsers: !!promote, pinMessages: !!promote, addAdmins: false, anonymous: false, manageCall: !!promote, other: false }), rank: promote ? "Admin" : "" }));
-  if (entity.className === "Chat") return c.invoke(new Api.messages.EditChatAdmin({ chatId: entity.id, userId: user, isAdmin: !!promote }));
-  throw new Error("Cette discussion ne permet pas cette opération.");
-}
-
-export async function getGroupInviteLink(entity) {
-  const c = await createClient();
-  const r = await c.invoke(new Api.messages.ExportChatInvite({ peer: entity }));
-  if (!r.link) throw new Error("Telegram n'a pas fourni de lien d'invitation.");
-  return r.link;
 }
 
 // ======================================================================

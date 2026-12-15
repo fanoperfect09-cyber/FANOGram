@@ -506,20 +506,3 @@ button.primary.slim { width: auto; padding: 9px 22px; margin-top: 12px; }
 video.media-img { max-width: 260px; }
 .gif-pane .search { flex: none; }
 .gif-grid, .sticker-grid { min-height: 0; }
-
-/* Gestion des membres des groupes */
-.group-management { display:flex; flex-direction:column; gap:10px; padding:4px 0 18px; }
-.row-between { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.member-contact-list { display:flex; flex-direction:column; max-height:190px; overflow:auto; border:1px solid var(--border,rgba(255,255,255,.09)); border-radius:12px; }
-.member-contact { display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border:0; border-bottom:1px solid var(--border,rgba(255,255,255,.06)); color:inherit; background:transparent; text-align:left; }
-.member-contact:last-child { border-bottom:0; }
-.member-contact.selected { background:rgba(47,128,237,.15); color:var(--accent,#3988ff); }
-.member-row { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--border,rgba(255,255,255,.06)); }
-.member-name { display:flex; flex:1; min-width:0; flex-direction:column; gap:3px; }
-.member-actions { display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
-.small-btn { border:1px solid var(--border,rgba(255,255,255,.12)); background:transparent; color:inherit; border-radius:8px; padding:6px 8px; font-size:12px; }
-.small-btn.danger { color:#e36b75; }
-.primary.wide,.secondary.wide { width:100%; }
-.secondary.wide { border:1px solid var(--border,rgba(255,255,255,.15)); border-radius:10px; padding:10px; background:transparent; color:inherit; }
-.small { font-size:12px; }
-.break-word { overflow-wrap:anywhere; }

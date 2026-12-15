@@ -54,7 +54,6 @@ function Player({ message, kind }) {
 
 function Media({ message, onOpenImage }) {
   const [src, setSrc] = useState(null);
-  const [requested, setRequested] = useState(false);
   const isPhoto = Boolean(message.photo);
   const isVideo = Boolean(message.video) && !message.sticker && !message.gif;
   const isVoice = Boolean(message.voice) || Boolean(message.audio);
@@ -62,11 +61,11 @@ function Media({ message, onOpenImage }) {
 
   useEffect(() => {
     let alive = true;
-    if (hasThumb && !isVideo && requested) loadThumb(message).then((u) => alive && setSrc(u)).catch(() => {});
+    if (hasThumb && !isVideo) loadThumb(message).then((u) => alive && setSrc(u)).catch(() => {});
     return () => {
       alive = false;
     };
-  }, [message.id, requested]);
+  }, [message.id]);
 
   if (isVideo) return <Player message={message} kind="video" />;
   if (isVoice) return <Player message={message} kind="audio" />;
@@ -80,7 +79,7 @@ function Media({ message, onOpenImage }) {
         style={isPhoto ? { cursor: "zoom-in" } : undefined}
       />
     ) : (
-      <button type="button" className="media-placeholder" onClick={() => setRequested(true)}>{requested ? "Chargement…" : "▶ Afficher la photo"}</button>
+      <div className="media-placeholder">Chargement…</div>
     );
   }
   if (message.document) {
@@ -134,18 +133,17 @@ function LottieSticker({ message }) {
 // GIF et stickers vidéo : lecture automatique en boucle, sans son
 function LoopVideo({ message, className }) {
   const [src, setSrc] = useState(null);
-  const [requested, setRequested] = useState(false);
   useEffect(() => {
     let alive = true;
-    if (requested) loadFullMedia(message).then((u) => alive && setSrc(u)).catch(() => {});
+    loadFullMedia(message).then((u) => alive && setSrc(u)).catch(() => {});
     return () => {
       alive = false;
     };
-  }, [message.id, requested]);
+  }, [message.id]);
   return src ? (
     <video className={className} src={src} autoPlay loop muted playsInline />
   ) : (
-    <button type="button" className="media-placeholder" onClick={() => setRequested(true)}>{requested ? "Chargement…" : "▶ Charger l’animation"}</button>
+    <div className="media-placeholder">Chargement…</div>
   );
 }
 
@@ -153,7 +151,7 @@ function StaticSticker({ message }) {
   const [src, setSrc] = useState(null);
   useEffect(() => {
     let alive = true;
-    if (requested) loadFullMedia(message).then((u) => alive && setSrc(u)).catch(() => {});
+    loadFullMedia(message).then((u) => alive && setSrc(u)).catch(() => {});
     return () => {
       alive = false;
     };

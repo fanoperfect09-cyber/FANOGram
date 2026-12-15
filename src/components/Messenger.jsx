@@ -39,7 +39,7 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
 
   const refresh = useCallback(async () => {
     try {
-      const list = await getDialogs(60);
+      const list = await getDialogs(150);
       setDialogs(list);
       return list;
     } finally {
@@ -63,7 +63,7 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
   const loadArchive = useCallback(async () => {
     archivedLoaded.current = true;
     try {
-      setArchivedList(await getDialogs(40, 1));
+      setArchivedList(await getDialogs(100, 1));
     } catch {
       setArchivedList([]);
     }
@@ -99,7 +99,7 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
     getMe().then(setMe).catch(() => {});
     refresh();
     loadFolders();
-    const storiesTimer = window.setTimeout(loadStories, 2500);
+    loadStories();
     const offs = [];
     let dead = false;
     const add = (p) => p.then((off) => (dead ? off() : offs.push(off)));
@@ -175,9 +175,9 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
       })
     );
 
+    if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
     return () => {
       dead = true;
-      window.clearTimeout(storiesTimer);
       offs.forEach((o) => o());
     };
   }, [refresh, loadFolders, loadArchive, loadStories]);
