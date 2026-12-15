@@ -6,6 +6,6 @@
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#g)"/>
-  <path d="M130 140h252a48 48 0 0 1 48 48v108a48 48 0 0 1-48 48H190l-62 62 8-62a48 48 0 0 1-54-48V188a48 48 0 0 1 48-48z" fill="#fff" transform="translate(-8 -6) scale(1)"/>
-  <path d="M206 190h110v28h-76v28h60v28h-60v50h-34z" fill="#1f56d6"/>
+  <path d="M388 144 128 246c-9 3-8 16 1 19l66 21 25 79c3 9 14 11 20 4l36-38 69 51c8 6 19 1 21-9l43-205c2-12-9-20-22-14z" fill="#fff"/>
+  <path d="M215 286l126-91-98 112z" fill="#c7d9ff"/>
 </svg>
