@@ -54,7 +54,7 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
     setNoMore(false);
     setDetached(false);
     try {
-      const m = await getMessages(entity, 40);
+      const m = await getMessages(entity, 20);
       stick.current = true;
       setMessages(m);
       if (m.length < 40) setNoMore(true);
@@ -76,17 +76,17 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
       const unread = dialog.unread || 0;
       let list = null;
       let partial = false;
-      let limit = Math.min(100, Math.max(40, unread + 15));
+      let limit = Math.min(40, Math.max(20, unread + 8));
       if (unread > 85 && readMax) {
         // Beaucoup de non-lus : on part du premier non-lu et on charge la suite en descendant
         try {
           const [after, before] = await Promise.all([
-            getMessagesAfter(entity, readMax, 40),
-            getMessages(entity, 6, readMax + 1),
+            getMessagesAfter(entity, readMax, 20),
+            getMessages(entity, 4, readMax + 1),
           ]);
           if (after.length) {
             list = [...before.filter((b) => b.id <= readMax), ...after];
-            partial = after.length >= 40;
+            partial = after.length >= 20;
           }
         } catch {}
       }
@@ -182,8 +182,8 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
     loadingNewer.current = true;
     try {
       const last = messages[messages.length - 1].id;
-      const newer = await getMessagesAfter(entity, last, 40);
-      if (newer.length < 40) setDetached(false);
+      const newer = await getMessagesAfter(entity, last, 20);
+      if (newer.length < 20) setDetached(false);
       if (newer.length) {
         stick.current = false;
         setMessages((prev) => [...prev, ...newer.filter((n) => !prev.some((p) => p.id === n.id))]);
@@ -210,8 +210,8 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
     setLoadingOlder(true);
     try {
       const el = scrollRef.current;
-      const older = await getMessages(entity, 40, messages[0].id);
-      if (older.length < 40) setNoMore(true);
+      const older = await getMessages(entity, 20, messages[0].id);
+      if (older.length < 20) setNoMore(true);
       if (older.length) {
         keepScroll.current = el.scrollHeight - el.scrollTop;
         stick.current = false;

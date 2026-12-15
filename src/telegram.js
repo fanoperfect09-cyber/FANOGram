@@ -23,8 +23,10 @@ export async function createClient() {
   if (client) return client;
   const saved = localStorage.getItem(SESSION_KEY) || "";
   client = new TelegramClient(new StringSession(saved), API_ID, API_HASH, {
-    connectionRetries: 5,
+    connectionRetries: 3,
     useWSS: true,
+    requestRetries: 2,
+    downloadRetries: 1,
   });
   await client.connect();
   return client;
@@ -197,18 +199,18 @@ export function previewOf(m) {
 }
 
 // offsetId : charge les messages plus anciens que cet id (défilement vers le haut)
-export async function getMessages(entity, limit = 40, offsetId = 0) {
+export async function getMessages(entity, limit = 20, offsetId = 0) {
   const c = await createClient();
-  const opts = { limit };
+  const opts = { limit: Math.min(40, Math.max(1, Number(limit) || 20)) };
   if (offsetId) opts.offsetId = offsetId;
   const msgs = await c.getMessages(entity, opts);
   return Array.from(msgs).reverse();
 }
 
 // Messages plus RÉCENTS que afterId (du plus ancien au plus récent)
-export async function getMessagesAfter(entity, afterId, limit = 40) {
+export async function getMessagesAfter(entity, afterId, limit = 20) {
   const c = await createClient();
-  const msgs = await c.getMessages(entity, { limit, offsetId: afterId, reverse: true });
+  const msgs = await c.getMessages(entity, { limit: Math.min(40, Math.max(1, Number(limit) || 20)), offsetId: afterId, reverse: true });
   return Array.from(msgs)
     .filter((m) => m && m.id > afterId)
     .sort((a, b) => a.id - b.id);
