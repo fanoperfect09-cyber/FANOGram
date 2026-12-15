@@ -336,12 +336,21 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
       setReplyTo(null);
       addSent(sent);
     });
-  const sendV = (blob, secs) =>
-    guard(async () => {
+  const sendV = async (blob, secs) => {
+    setBusy(true);
+    setError("");
+    try {
       const sent = await sendVoice(entity, blob, secs, replyTo?.id);
       setReplyTo(null);
       addSent(sent);
-    });
+      return true;
+    } catch (e) {
+      setError(humanError(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
   const doEdit = (m, text) =>
     guard(async () => {
       const upd = await editMessage(entity, m.id, text);

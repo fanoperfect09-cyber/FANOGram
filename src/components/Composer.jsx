@@ -14,6 +14,7 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
   const stashed = useRef(false);
   const [emoji, setEmoji] = useState(false);
   const [rec, setRec] = useState(null); // { seconds }
+  const [pendingVoice, setPendingVoice] = useState(null);
   const fileRef = useRef(null);
   const inputRef = useRef(null);
   const recRef = useRef({ mr: null, chunks: [], start: 0, timer: null, cancelled: false });
@@ -96,7 +97,10 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
         const seconds = (Date.now() - r.start) / 1000;
         setRec(null);
         if (r.cancelled || seconds < 0.7) return;
-        await onSendVoice(new Blob(r.chunks, { type: mr.mimeType || mime || "audio/webm" }), seconds);
+        const voice = { blob: new Blob(r.chunks, { type: mr.mimeType || mime || "audio/webm" }), seconds };
+        setPendingVoice(voice);
+        const ok = await onSendVoice(voice.blob, voice.seconds);
+        if (ok) setPendingVoice(null);
       };
       mr.start();
       setRec({ seconds: 0 });
@@ -114,18 +118,11 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
 
   const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
-  if (rec) {
+  if (rec || pendingVoice) {
     return (
       <div className="composer recording">
-        <button type="button" className="icon-btn" onClick={() => stopRec(true)} aria-label="Annuler">
-          🗑️
-        </button>
-        <span className="rec-dot" />
-        <span className="rec-time">{mmss(rec.seconds)}</span>
-        <span className="muted grow">Enregistrement…</span>
-        <button type="button" className="send" onClick={() => stopRec(false)} aria-label="Envoyer le vocal">
-          ➤
-        </button>
+        <button type="button" className="icon-btn" onClick={() => { if (rec) stopRec(true); setPendingVoice(null); }} aria-label="Supprimer le vocal">🗑️</button>
+        {rec ? <><span className="rec-dot" /><span className="rec-time">{mmss(rec.seconds)}</span><span className="muted grow">Enregistrement…</span><button type="button" className="send" onClick={() => stopRec(false)} aria-label="Terminer et envoyer">➤</button></> : <><span className="rec-time">{mmss(Math.round(pendingVoice.seconds))}</span><span className="muted grow">{pendingVoice.blob.size ? "Vocal prêt à être envoyé" : "Vocal indisponible"}</span><button type="button" className="send" disabled={busy} onClick={async () => { const ok = await onSendVoice(pendingVoice.blob, pendingVoice.seconds); if (ok) setPendingVoice(null); }} aria-label="Réessayer l'envoi">↻</button></>}
       </div>
     );
   }
