@@ -5,23 +5,36 @@ import {
   forwardMessage,
   getMessages,
   markRead,
-  sendFile,
+  sendFiles,
   sendReaction,
   sendText,
   sendVoice,
   statusText,
 } from "../telegram.js";
 import { on } from "../bus.js";
-import { humanError } from "../utils.js";
+import { humanError, isCanceled } from "../utils.js";
 import Avatar from "./Avatar.jsx";
 import Message from "./Message.jsx";
 import Composer from "./Composer.jsx";
 import ForwardModal from "./ForwardModal.jsx";
 import Lightbox from "./Lightbox.jsx";
+import MediaPreview from "./MediaPreview.jsx";
 import ProfilePanel from "./ProfilePanel.jsx";
 import SearchPanel from "./SearchPanel.jsx";
 
-export default function ChatView({ dialog, dialogs, presence, onBack }) {
+// Regroupe les messages consécutifs d'un même album (même groupedId) en une seule bulle
+function groupAlbums(msgs) {
+  const out = [];
+  for (const m of msgs) {
+    const gid = m.groupedId ? String(m.groupedId) : null;
+    const last = out[out.length - 1];
+    if (gid && last && last.gid === gid) last.items.push(m);
+    else out.push({ gid, items: [m] });
+  }
+  return out.map((o) => ({ items: o.items, primary: o.items.find((x) => x.message) || o.items[0] }));
+}
+
+export default function ChatView({ dialog, dialogs, presence, onBack, onMention }) {
   const entity = dialog.entity;
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -36,6 +49,12 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
   const [lightbox, setLightbox] = useState(null);
   const [panel, setPanel] = useState(null); // null | "profile" | "search"
   const [flash, setFlash] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [pending, setPending] = useState(null); // { files, caption } : aperçu avant envoi
+  const [upload, setUpload] = useState(null); // { label, percent } : envoi en cours
+  const [dragging, setDragging] = useState(false);
+  const uploadCtl = useRef(null);
+  const [restoreText, setRestoreText] = useState("");
   const scrollRef = useRef(null);
   const bottomRef = useRef(null);
   const stick = useRef(true); // coller en bas quand un message arrive
@@ -175,11 +194,13 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
       setReplyTo(null);
       setEditing(m);
     },
-    onDelete: (m) => {
-      if (!window.confirm("Supprimer ce message pour tout le monde ?")) return;
+    onDelete: (m, items) => {
+      const ids = (items && items.length ? items : [m]).map((x) => x.id);
+      const q = ids.length > 1 ? `Supprimer ces ${ids.length} éléments pour tout le monde ?` : "Supprimer ce message pour tout le monde ?";
+      if (!window.confirm(q)) return;
       guard(async () => {
-        await deleteMessages(entity, [m.id]);
-        setMessages((prev) => prev.filter((x) => x.id !== m.id));
+        await deleteMessages(entity, ids);
+        setMessages((prev) => prev.filter((x) => !ids.includes(x.id)));
       });
     },
     onForward: (m) => setForwarding(m),
@@ -210,6 +231,12 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
         );
       }),
     onOpenImage: setLightbox,
+    onCommand: (cmd) => sendT(cmd),
+    onMention: (name) => onMention?.(name),
+    onSearchTag: (tag) => {
+      setSearchQuery(tag);
+      setPanel("search");
+    },
     onJumpTo: jumpTo,
   };
 
@@ -219,12 +246,52 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
       setReplyTo(null);
       addSent(sent);
     });
-  const sendF = (f, caption) =>
-    guard(async () => {
-      const sent = await sendFile(entity, f, caption, replyTo?.id);
+  function pickFiles(files, caption = "") {
+    if (!files?.length) return;
+    if (uploadCtl.current) {
+      setFlashNote("Un envoi est déjà en cours, patientez ou annulez-le.");
+      return;
+    }
+    setPending((p) => ({ files: [...(p?.files || []), ...files], caption: caption || p?.caption || "" }));
+  }
+
+  async function sendPending({ files, caption, asFile }) {
+    setPending(null);
+    setError("");
+    const control = { canceled: false };
+    uploadCtl.current = control;
+    const label = files.length > 1 ? `Envoi de ${files.length} fichiers…` : `Envoi de ${files[0].name}…`;
+    setUpload({ label, percent: 0 });
+    try {
+      const sent = await sendFiles(entity, files, {
+        caption,
+        replyTo: replyTo?.id,
+        asFile,
+        control,
+        onProgress: (p) => setUpload({ label, percent: Math.round(p * 100) }),
+      });
       setReplyTo(null);
-      addSent(sent);
-    });
+      if (detached) loadLatest();
+      else {
+        stick.current = true;
+        setMessages((prev) => {
+          const have = new Set(prev.map((m) => m.id));
+          return [...prev, ...sent.filter((m) => !have.has(m.id))];
+        });
+      }
+    } catch (e) {
+      if (!isCanceled(e)) setError(humanError(e));
+    } finally {
+      uploadCtl.current = null;
+      setUpload(null);
+    }
+  }
+
+  function cancelUpload() {
+    if (uploadCtl.current) uploadCtl.current.canceled = true;
+    setFlashNote("Envoi annulé.");
+  }
+
   const sendV = (blob, secs) =>
     guard(async () => {
       const sent = await sendVoice(entity, blob, secs, replyTo?.id);
@@ -255,15 +322,33 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
   // En-tête : statut / saisie
   const typing = presence.typing[dialog.id];
   const userStatus = presence.statuses[dialog.id] || entity.status;
-  let sub = dialog.isChannel ? "Canal" : dialog.isGroup ? "Groupe" : "";
+  let sub = dialog.isGroup ? "Groupe" : dialog.isChannel ? "Canal" : "";
   if (entity.className === "User") sub = entity.bot ? "bot" : statusText(userStatus);
   const online = entity.className === "User" && userStatus?.className === "UserStatusOnline";
 
-  const canWrite = !(dialog.isChannel && !entity.creator && !entity.adminRights);
+  // Seuls les canaux de diffusion sont en lecture seule ; les supergroupes sont des groupes
+  const isBroadcast = entity.className === "Channel" && !entity.megagroup;
+  const canWrite = !(isBroadcast && !entity.creator && !entity.adminRights);
+  // Glisser-déposer des fichiers sur la discussion
+  const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
+  const dragProps = canWrite
+    ? {
+        onDragEnter: (e) => hasFiles(e) && (e.preventDefault(), setDragging(true)),
+        onDragOver: (e) => hasFiles(e) && e.preventDefault(),
+        onDragLeave: (e) => !e.currentTarget.contains(e.relatedTarget) && setDragging(false),
+        onDrop: (e) => {
+          if (!hasFiles(e)) return;
+          e.preventDefault();
+          setDragging(false);
+          pickFiles(Array.from(e.dataTransfer.files));
+        },
+      }
+    : {};
+
 
   return (
     <div className="chat-layout">
-      <section className="chat">
+      <section className="chat" {...dragProps}>
         <header className="chat-head">
           <button className="icon-btn back" onClick={onBack} aria-label="Retour">
             ←
@@ -276,7 +361,10 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
             </div>
           </button>
           <span className="grow" />
-          <button className="icon-btn" onClick={() => setPanel(panel === "search" ? null : "search")} aria-label="Rechercher">
+          <button className="icon-btn" onClick={() => {
+              setSearchQuery("");
+              setPanel(panel === "search" ? null : "search");
+            }} aria-label="Rechercher">
             🔍
           </button>
           <button className="icon-btn" onClick={() => setPanel(panel === "profile" ? null : "profile")} aria-label="Infos">
@@ -288,13 +376,14 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
           {loadingOlder && <p className="muted pad center">Chargement…</p>}
           {noMore && !loading && <p className="muted pad center small">Début de la discussion</p>}
           {loading && <p className="muted pad center">Chargement…</p>}
-          {messages.map((m) => (
+          {groupAlbums(messages).map((g) => (
             <Message
-              key={m.id}
-              message={m}
+              key={g.primary.id}
+              message={g.primary}
+              album={g.items}
               entity={entity}
               showSender={dialog.isGroup}
-              highlight={flash === m.id}
+              highlight={g.items.some((x) => x.id === flash)}
               handlers={handlers}
             />
           ))}
@@ -305,6 +394,20 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
           <button className="to-latest" onClick={loadLatest}>
             ↓ Aller aux derniers messages
           </button>
+        )}
+        {upload && (
+          <div className="upload-bar">
+            <div className="upload-text">
+              <span>{upload.label}</span>
+              <b>{upload.percent} %</b>
+            </div>
+            <div className="upload-track">
+              <div className="upload-fill" style={{ width: `${upload.percent}%` }} />
+            </div>
+            <button type="button" className="icon-btn" onClick={cancelUpload} aria-label="Annuler l'envoi">
+              ✕
+            </button>
+          </div>
         )}
         {note && <div className="note bar">{note}</div>}
         {error && <div className="error bar">{error}</div>}
@@ -319,7 +422,9 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
               setEditing(null);
             }}
             onSendText={sendT}
-            onSendFile={sendF}
+            onPickFiles={pickFiles}
+            restoreText={restoreText}
+            onRestored={() => setRestoreText("")}
             onSendVoice={sendV}
             onEdit={doEdit}
           />
@@ -328,9 +433,25 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
         )}
       </section>
 
+      {pending && (
+        <MediaPreview
+          files={pending.files}
+          caption={pending.caption}
+          onChange={(files) => setPending((p) => ({ ...p, files }))}
+          onSend={sendPending}
+          onCancel={(c) => {
+            setPending(null);
+            if (c) setRestoreText(c);
+          }}
+        />
+      )}
+      {dragging && <div className="drop-zone">Déposez vos fichiers ici pour les envoyer</div>}
+
       {panel === "profile" && <ProfilePanel dialog={dialog} onClose={() => setPanel(null)} onOpenImage={setLightbox} />}
       {panel === "search" && (
         <SearchPanel
+          key={searchQuery}
+          initialQuery={searchQuery}
           dialog={dialog}
           onClose={() => setPanel(null)}
           onPick={(id) => {

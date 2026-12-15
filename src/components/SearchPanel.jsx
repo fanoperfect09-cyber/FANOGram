@@ -2,8 +2,8 @@ import React, { useEffect, useState } from "react";
 import { searchMessages } from "../telegram.js";
 import { formatTime } from "../utils.js";
 
-export default function SearchPanel({ dialog, onClose, onPick }) {
-  const [q, setQ] = useState("");
+export default function SearchPanel({ dialog, onClose, onPick, initialQuery = "" }) {
+  const [q, setQ] = useState(initialQuery);
   const [res, setRes] = useState([]);
   const [loading, setLoading] = useState(false);
 

@@ -49,7 +49,7 @@ export default function ProfilePanel({ dialog, onClose, onOpenImage }) {
   }, [dialog.id, tab]);
 
   const status = e.className === "User" ? (e.bot ? "bot" : statusText(e.status)) : "";
-  const kind = dialog.isChannel ? "Canal" : dialog.isGroup ? "Groupe" : "";
+  const kind = dialog.isGroup ? "Groupe" : dialog.isChannel ? "Canal" : "";
 
   return (
     <aside className="panel">
