@@ -102,7 +102,7 @@ Connexion (téléphone, code, 2FA) · liste des discussions (avatars, non-lus, �
 5. ~~**Confort de lecture**~~ (FAIT en v5) : séparateurs de date, saut au premier non-lu, bouton ↓ avec compteur, brouillons, aperçu des liens.
 6. ~~**Stickers et GIF**~~ (FAIT en v6) : stickers statiques, vidéo et animés, packs de l'utilisateur, récents, GIF enregistrés et recherche.
 7. **Groupes** : liste des membres, créer un groupe, ajouter/retirer, droits d'admin simples, lien d'invitation.
-8. **Sondages, localisation, partage de contact**.
+8. **Sondages, localisation, partage de contact** (code ajouté dans `ETAPE-8.md`, tests sur vrai compte à faire).
 9. **Sécurité** : verrouillage par code PIN, connexion par **QR code**, gestion des sessions actives.
 10. **Performance** : découpage du code (`React.lazy`, `manualChunks`), liste virtualisée, cache IndexedDB des discussions/médias.
 11. **Paramètres** : notifications, taille du texte, langue.
