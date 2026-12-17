@@ -22,8 +22,15 @@ export function isIOS() {
   return /iphone|ipad|ipod/i.test(ua) || (ua.includes("Mac") && "ontouchend" in document);
 }
 
+// Vrai quand FANOGram tourne dans l'application Android (Capacitor) et non dans un navigateur.
+export function isNative() {
+  return Boolean(window.Capacitor?.isNativePlatform?.());
+}
+
 export function registerPwa() {
-  state.installed = isStandalone();
+  state.installed = isStandalone() || isNative();
+  // Dans l'application Android, les fichiers sont déjà inclus : pas de service worker ni de bannière d'installation.
+  if (isNative()) return;
 
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();

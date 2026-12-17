@@ -8,6 +8,7 @@ const DEFAULTS = {
   notifChannels: false, // canaux (souvent très nombreux)
   notifPreview: true, // afficher le texte du message
   notifSound: true,
+  keepAlive: true, // Android : rester connecté en arrière-plan (nécessaire pour les notifications et les appels)
   lang: "fr",
   currency: "auto", // auto | EUR | XOF
   accent: "blue", // couleurs d'accent : réservées à Premium sauf « blue »
@@ -22,6 +23,14 @@ function load() {
     const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
     cache = { ...DEFAULTS, ...saved };
     // Première visite : langue du navigateur (français si le navigateur est en français, sinon anglais)
+    // v1.6 : activé par défaut pour tout le monde, une seule fois
+    if (saved.keepAliveVer !== 2) {
+      cache.keepAlive = true;
+      cache.keepAliveVer = 2;
+      try {
+        localStorage.setItem(KEY, JSON.stringify(cache));
+      } catch {}
+    }
     if (!saved.lang) cache.lang = /^fr/i.test(navigator.language || "") ? "fr" : "en";
   } catch {
     cache = { ...DEFAULTS };

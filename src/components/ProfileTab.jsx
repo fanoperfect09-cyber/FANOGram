@@ -8,7 +8,7 @@ import {
   uploadProfilePhoto,
 } from "../telegram.js";
 import Avatar from "./Avatar.jsx";
-import { Icon } from "./Icons.jsx";
+import { Icon, Star } from "./Icons.jsx";
 import { humanError } from "../utils.js";
 
 export default function ProfileTab({ me, onUpdated, onOpenSaved, onOpenNews, onSettings, onPremium }) {
@@ -133,7 +133,7 @@ export default function ProfileTab({ me, onUpdated, onOpenSaved, onOpenNews, onS
       </dl>
 
       <button className="set-row" onClick={onPremium}>
-        <span className="set-ico">⭐</span>
+        <span className="set-ico"><Star size={22} /></span>
         <span className="grow">FANOGram Premium</span>
         <Icon name="chevron" size={18} />
       </button>

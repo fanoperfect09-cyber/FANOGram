@@ -21,10 +21,13 @@ import {
   setPinned,
   setUnreadMark,
 } from "../telegram.js";
-import { emit } from "../bus.js";
+import { emit, on as onBus } from "../bus.js";
 import { humanError } from "../utils.js";
 import { idbGet, idbSet } from "../idb.js";
 import { getPrefs, shouldNotify } from "../prefs.js";
+import { notifyShow } from "../notify.js";
+import { callsSupported, initCalls } from "../calls.js";
+import CallScreen from "./CallScreen.jsx";
 import { refreshPremium } from "../premium.js";
 import Shell from "./Shell.jsx";
 
@@ -192,6 +195,22 @@ export default function Messenger({ onLogout, onLock, theme, onTheme, fontSize, 
   );
 
   useEffect(() => {
+    initCalls().catch(() => {});
+  }, []);
+
+  useEffect(
+    () =>
+      onBus("openChat", (userId) => {
+        const d = dialogsRef.current.find((x) => String(x.id) === String(userId));
+        if (d && d.entity) {
+          setTab("chats");
+          setActive(d);
+        }
+      }),
+    []
+  );
+
+  useEffect(() => {
     // Affichage immédiat de la dernière liste connue pendant que la vraie liste se charge
     idbGet(CACHE_KEY).then((saved) => {
       if (Array.isArray(saved) && !gotFresh.current) {
@@ -244,14 +263,10 @@ export default function Messenger({ onLogout, onLock, theme, onTheme, fontSize, 
 
         // Notification : seulement si l'utilisateur l'a autorisée dans Paramètres → Notifications
         const known = dialogsRef.current.find((d) => d.id === chatId);
-        if (!msg.out && document.hidden && "Notification" in window && Notification.permission === "granted" && shouldNotify(known)) {
+        if (!msg.out && document.hidden && shouldNotify(known)) {
           const prefs = getPrefs();
           const who = msg.sender?.firstName || msg.sender?.title || known?.title || "FANOGram";
-          new Notification(who, {
-            body: prefs.notifPreview ? previewOf(msg) : "Nouveau message",
-            silent: !prefs.notifSound,
-            icon: "/icon-192.png",
-          });
+          notifyShow({ title: who, body: prefs.notifPreview ? previewOf(msg) : "Nouveau message", silent: !prefs.notifSound });
         }
       })
     );
@@ -325,6 +340,7 @@ export default function Messenger({ onLogout, onLock, theme, onTheme, fontSize, 
 
   return (
     <div className={`messenger ${active ? "chat-open" : ""}`}>
+      {callsSupported() && <CallScreen />}
       <Shell
         me={me}
         dialogs={dialogs}

@@ -20,10 +20,12 @@ import {
 } from "../security.js";
 import { ACCENTS, setPref, usePrefs } from "../prefs.js";
 import { switchLang } from "../i18n.js";
+import { notifyPermission, notifyRequest, notifyShow, notifySupported, setKeepAlive, openAndroidSettings } from "../notify.js";
+import { isNative } from "../pwa.js";
 import { usePremium } from "../premium.js";
 import { idbClear } from "../idb.js";
 import Avatar from "./Avatar.jsx";
-import { Icon } from "./Icons.jsx";
+import { Icon, Star } from "./Icons.jsx";
 import { formatTime, humanError } from "../utils.js";
 
 const THEMES = [
@@ -298,8 +300,11 @@ function Security({ onBack, onLock, onOpenDevices }) {
 // ---------------- Notifications ----------------
 function Notifications({ onBack }) {
   const prefs = usePrefs();
-  const supported = "Notification" in window;
-  const [perm, setPerm] = useState(supported ? Notification.permission : "unsupported");
+  const supported = notifySupported();
+  const [perm, setPerm] = useState("default");
+  useEffect(() => {
+    notifyPermission().then(setPerm);
+  }, []);
   return (
     <SubPage title="Notifications" onBack={onBack}>
       {!supported && <p className="muted">Votre navigateur ne gère pas les notifications.</p>}
@@ -310,13 +315,13 @@ function Notifications({ onBack }) {
             <b>{perm === "granted" ? "activées" : perm === "denied" ? "bloquées" : "désactivées"}</b>
           </p>
           {perm === "default" && (
-            <button className="primary" onClick={() => Notification.requestPermission().then(setPerm)}>
+            <button className="primary" onClick={() => notifyRequest().then(setPerm)}>
               Activer les notifications
             </button>
           )}
           {perm === "denied" && (
             <p className="muted small">
-              Elles sont bloquées dans votre navigateur. Autorisez-les dans les réglages du site (icône de cadenas).
+              {isNative() ? "Elles sont bloquées. Autorisez-les dans les réglages Android de l'application." : "Elles sont bloquées dans votre navigateur. Autorisez-les dans les réglages du site (icône de cadenas)."}
             </p>
           )}
           <div className="menu-label no-pad">Me prévenir pour</div>
@@ -331,9 +336,43 @@ function Notifications({ onBack }) {
             onChange={(v) => setPref("notifPreview", v)}
           />
           <Toggle label="Son" checked={prefs.notifSound} onChange={(v) => setPref("notifSound", v)} />
+          {isNative() && (
+            <>
+              <div className="menu-label no-pad">Application Android</div>
+              <button className="set-row" onClick={() => openAndroidSettings("battery")}>
+                <span className="grow">Autoriser FANOGram en arrière-plan (batterie)</span>
+              </button>
+              <button className="set-row" onClick={() => openAndroidSettings("fullscreen")}>
+                <span className="grow">Autoriser les appels plein écran</span>
+              </button>
+              <button
+                className="set-row"
+                onClick={async () => {
+                  const { getCallLog } = await import("../calls.js");
+                  try {
+                    await navigator.clipboard.writeText(getCallLog() || "(journal vide)");
+                    alert("Journal des appels copié. Collez-le dans un message pour l'envoyer.");
+                  } catch {
+                    alert(getCallLog() || "(journal vide)");
+                  }
+                }}
+              >
+                <span className="grow">Copier le journal des appels</span>
+              </button>
+              <Toggle
+                label="Rester connecté en arrière-plan"
+                hint="Android affiche alors une notification permanente. Vous recevez les messages application réduite ; la batterie est un peu plus sollicitée."
+                checked={prefs.keepAlive}
+                onChange={(v) => {
+                  setPref("keepAlive", v);
+                  setKeepAlive(v);
+                }}
+              />
+            </>
+          )}
           <p className="muted small">
-            Les discussions en sourdine ne notifient jamais. Les notifications arrivent quand FANOGram est ouvert en arrière-plan.
-            Pour les recevoir application fermée, il faudra l'application mobile.
+            Les discussions en sourdine ne notifient jamais. Les notifications arrivent quand FANOGram est ouvert ou réduit.
+            Application totalement fermée, rien n'arrive : activez « Rester connecté en arrière-plan » (Android) pour l'éviter.
           </p>
         </>
       )}
@@ -363,7 +402,7 @@ function Appearance({ theme, onTheme, fontSize, onFontSize, onBack, onPremium })
           </button>
         ))}
       </div>
-      <div className="menu-label no-pad">Couleur d'accentuation {!premium.active && <span className="tag">⭐ Premium</span>}</div>
+      <div className="menu-label no-pad">Couleur d'accentuation {!premium.active && <span className="tag"><Star size={13} /> Premium</span>}</div>
       <div className="accent-row">
         {ACCENTS.map((a) => {
           const locked = a.premium && !premium.active;
@@ -461,6 +500,7 @@ export default function SettingsTab({
   onFontSize,
   onProfile,
   onLogout,
+  onAccounts,
   onInvite,
   onLock,
   onPremium,
@@ -492,7 +532,7 @@ export default function SettingsTab({
         <div className="about">
           <img src="/icon.svg" alt="" className="logo" />
           <h2>FANOGram</h2>
-          <p className="muted">Version 1.2 · application non officielle</p>
+          <p className="muted">Version 1.4 · application non officielle</p>
           <p className="muted small">
             FANOGram utilise l'API de Telegram et fait partie de l'écosystème Telegram. C'est un client indépendant : vos
             messages restent ceux de votre compte Telegram. FANOGram n'est ni créé ni approuvé par Telegram.
@@ -502,6 +542,12 @@ export default function SettingsTab({
             messages sponsorisés officiels de Telegram affichés dans les canaux.
           </p>
           <p className="muted small">
+            <a href="/privacy.html" target="_blank" rel="noreferrer noopener">Confidentialité</a>
+            {" · "}
+            <a href="/terms.html" target="_blank" rel="noreferrer noopener">Conditions de FANOGram</a>
+            {" · "}
+            <a href="/about.html" target="_blank" rel="noreferrer noopener">À propos et licences</a>
+            {" · "}
             <a href="https://telegram.org/tos" target="_blank" rel="noreferrer noopener">Conditions de Telegram</a>
             {" · "}
             <a href="https://core.telegram.org/api/terms" target="_blank" rel="noreferrer noopener">Conditions de l'API</a>
@@ -517,14 +563,14 @@ export default function SettingsTab({
           <Avatar entity={me} title={entityName(me)} size={56} />
           <div className="grow">
             <b>
-              {entityName(me)} {premium.active && <span title="Premium FANOGram">⭐</span>}
+              {entityName(me)} {premium.active && <span title="Premium FANOGram"><Star size={16} /></span>}
             </b>
             <div className="muted small">{me.phone ? `+${me.phone}` : ""}</div>
           </div>
           <Icon name="chevron" size={18} />
         </button>
       )}
-      <Row icon="⭐" label="FANOGram Premium" hint={premium.active ? "actif" : ""} onClick={onPremium} />
+      <Row icon={<Star size={22} />} label="FANOGram Premium" hint={premium.active ? "actif" : ""} onClick={onPremium} />
       <Row icon="👤" label="Mon compte" onClick={onProfile} />
       <Row icon="🔔" label="Notifications" onClick={() => setPage("notifs")} />
       <Row icon="🔐" label="Confidentialité et sécurité" onClick={() => setPage("security")} />
@@ -534,6 +580,7 @@ export default function SettingsTab({
       <Row icon="💻" label="Appareils connectés" onClick={() => setPage("devices")} />
       <Row icon="🔗" label="Inviter des amis" onClick={onInvite} />
       <Row icon="ℹ️" label="À propos de FANOGram" onClick={() => setPage("about")} />
+      {onAccounts && <Row icon="👤" label="Comptes (ajouter / changer)" onClick={onAccounts} />}
       <Row icon="⏻" label="Se déconnecter" danger onClick={onLogout} />
     </div>
   );

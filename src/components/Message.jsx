@@ -134,16 +134,33 @@ function VoicePlayer({ message }) {
   );
 }
 
+function fmtSize(n) {
+  const v = Number(n || 0);
+  if (!v) return "";
+  return v >= 1048576 ? (v / 1048576).toFixed(1) + " Mo" : Math.max(1, Math.round(v / 1024)) + " Ko";
+}
+
 function Player({ message, kind }) {
   const [src, setSrc] = useState(null);
+  const [poster, setPoster] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [pct, setPct] = useState(0);
   const [err, setErr] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    if (kind === "video") loadThumb(message).then((u) => alive && setPoster(u)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [message.id]);
 
   async function load() {
     setLoading(true);
     setErr(false);
+    setPct(0);
     try {
-      const url = await loadFullMedia(message);
+      const url = await loadFullMedia(message, setPct);
       if (!url) throw new Error("vide");
       setSrc(url);
     } catch {
@@ -156,13 +173,27 @@ function Player({ message, kind }) {
   if (src) {
     return (
       <video
-        className="media-img"
+        className={"media-img" + (message.videoNote ? " round-video" : "")}
         src={src}
+        poster={poster || undefined}
         controls
         playsInline
         preload="auto"
         ref={(el) => el && el.paused && !el.dataset.started && ((el.dataset.started = "1"), el.play().catch(() => {}))}
       />
+    );
+  }
+  const dur = message.file?.duration || message.document?.attributes?.find?.((a) => a.duration)?.duration;
+  const size = fmtSize(message.file?.size);
+  if (kind === "video") {
+    return (
+      <div className={"video-poster" + (message.videoNote ? " round-video" : "")} onClick={loading ? undefined : load} role="button">
+        {poster ? <img src={poster} alt="" /> : <div className="vp-blank" />}
+        <div className="vp-play">{loading ? `${pct}%` : err ? "↻" : "▶"}</div>
+        {dur ? <span className="vp-dur">{fmtDur(dur)}</span> : null}
+        {!loading && size ? <span className="vp-size">{err ? "Échec — toucher pour réessayer" : size}</span> : null}
+        {loading && <div className="vp-bar"><i style={{ width: pct + "%" }} /></div>}
+      </div>
     );
   }
   if (err) {
@@ -173,15 +204,37 @@ function Player({ message, kind }) {
       </button>
     );
   }
-  const dur = message.file?.duration || message.document?.attributes?.find?.((a) => a.duration)?.duration;
-  const label =
-    kind === "video" ? "▶ Lire la vidéo" : message.voice ? "▶ Message vocal" : `▶ ${message.file?.name || "Audio"}`;
+  const label = message.voice ? "▶ Message vocal" : `▶ ${message.file?.name || "Audio"}`;
   return (
     <button className="file" onClick={load} disabled={loading}>
-      <span>{loading ? "⏳" : kind === "video" ? "🎬" : "🎤"}</span>
+      <span>{loading ? "⏳" : "🎤"}</span>
       <span>
-        {loading ? "Chargement…" : label}
-        {dur ? <small> · {Math.floor(dur / 60)}:{String(Math.round(dur % 60)).padStart(2, "0")}</small> : null}
+        {loading ? `Chargement… ${pct}%` : label}
+        {dur ? <small> · {fmtDur(dur)}</small> : null}
+      </span>
+    </button>
+  );
+}
+
+function DocFile({ message }) {
+  const [pct, setPct] = useState(null);
+  const name = message.file?.name || "Fichier";
+  async function go() {
+    if (pct !== null) return;
+    setPct(0);
+    try {
+      await downloadFile(message, setPct);
+    } finally {
+      setPct(null);
+    }
+  }
+  return (
+    <button className="file" onClick={go}>
+      <span>{pct === null ? "📎" : "⏳"}</span>
+      <span>
+        {name}
+        {message.file?.size ? <small> · {fmtSize(message.file.size)}</small> : null}
+        {pct !== null ? <small> · {pct}%</small> : null}
       </span>
     </button>
   );
@@ -190,7 +243,8 @@ function Player({ message, kind }) {
 function Media({ message, onOpenImage }) {
   const [src, setSrc] = useState(null);
   const isPhoto = Boolean(message.photo);
-  const isVideo = Boolean(message.video) && !message.sticker && !message.gif;
+  const mime = message.file?.mimeType || message.document?.mimeType || "";
+  const isVideo = (Boolean(message.video) || /^video\//.test(mime)) && !message.sticker && !message.gif;
   const isVoice = Boolean(message.voice) || Boolean(message.audio);
   const hasThumb = isPhoto || message.sticker || message.gif || isVideo;
 
@@ -217,18 +271,7 @@ function Media({ message, onOpenImage }) {
       <div className="media-placeholder">Chargement…</div>
     );
   }
-  if (message.document) {
-    const name = message.file?.name || "Fichier";
-    return (
-      <button className="file" onClick={() => downloadFile(message)}>
-        <span>📎</span>
-        <span>
-          {name}
-          {message.file?.size ? <small> · {(Number(message.file.size) / 1024 / 1024).toFixed(2)} Mo</small> : null}
-        </span>
-      </button>
-    );
-  }
+  if (message.document) return <DocFile message={message} />;
   return null;
 }
 

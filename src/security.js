@@ -77,6 +77,42 @@ export function getStoredSession() {
   }
 }
 
+// --- Autres comptes Telegram rangés sur cet appareil (chiffrés avec le même code PIN s'il est actif) ---
+const PARK_KEY = "fanogram.accounts";
+const PARK_ENC = "fanogram.accounts.enc";
+
+export async function getParked() {
+  try {
+    if (isPinEnabled()) {
+      const st = read(PARK_ENC);
+      if (!st || !unlockedKey) return [];
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(st.iv) }, unlockedKey, unb64(st.data));
+      return JSON.parse(dec.decode(plain));
+    }
+    return read(PARK_KEY) || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function setParked(list) {
+  if (isPinEnabled()) {
+    if (!unlockedKey) return;
+    write(PARK_ENC, await encryptWith(unlockedKey, unlockedSalt, JSON.stringify(list)));
+    localStorage.removeItem(PARK_KEY);
+  } else {
+    write(PARK_KEY, list);
+  }
+}
+
+export function wipeParked() {
+  for (const k of [PARK_KEY, PARK_ENC]) {
+    try {
+      localStorage.removeItem(k);
+    } catch {}
+  }
+}
+
 export async function storeSession(value) {
   if (isPinEnabled()) {
     if (!unlockedKey) return;
@@ -97,6 +133,7 @@ export function validPin(pin) {
 export async function enablePin(pin, currentSession) {
   if (!cryptoOk) throw new Error("Le chiffrement n'est pas disponible (il faut une connexion HTTPS).");
   if (!validPin(pin)) throw new Error("Le code PIN doit contenir de 4 à 8 chiffres.");
+  const parked = await getParked();
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await deriveKey(pin, salt);
   write(ENC_KEY, await encryptWith(key, salt, currentSession));
@@ -105,26 +142,32 @@ export async function enablePin(pin, currentSession) {
   unlockedSalt = salt;
   unlockedSession = currentSession;
   write(FAIL_KEY, { n: 0, until: 0 });
+  await setParked(parked);
 }
 
 export async function disablePin(pin) {
   await unlock(pin); // vérifie le code
   const session = unlockedSession;
+  const parked = await getParked();
   localStorage.setItem(SESSION_KEY, session);
   localStorage.removeItem(ENC_KEY);
+  localStorage.removeItem(PARK_ENC);
   unlockedKey = null;
   unlockedSession = null;
   unlockedSalt = null;
+  write(PARK_KEY, parked);
 }
 
 export async function changePin(oldPin, newPin) {
   await unlock(oldPin);
   if (!validPin(newPin)) throw new Error("Le code PIN doit contenir de 4 à 8 chiffres.");
+  const parked = await getParked();
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await deriveKey(newPin, salt);
   write(ENC_KEY, await encryptWith(key, salt, unlockedSession));
   unlockedKey = key;
   unlockedSalt = salt;
+  await setParked(parked);
 }
 
 // Temps d'attente restant (en secondes) après trop d'essais ratés

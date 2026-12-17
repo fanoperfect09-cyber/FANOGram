@@ -18,6 +18,7 @@ const ProfileTab = React.lazy(() => import("./ProfileTab.jsx"));
 const NewChatModal = React.lazy(() => import("./NewChatModal.jsx"));
 const PremiumPage = React.lazy(() => import("./PremiumPage.jsx"));
 const AdsPage = React.lazy(() => import("./AdsPage.jsx"));
+const AccountsModal = React.lazy(() => import("./AccountsModal.jsx"));
 
 const Wait = () => <p className="muted pad center">Chargement…</p>;
 const THEME_ORDER = ["auto", "light", "dark"];
@@ -53,6 +54,7 @@ export default function Shell(props) {
   const [newKind, setNewKind] = useState(null); // null | "group" | "channel"
   const [storyStart, setStoryStart] = useState(null);
   const [postFile, setPostFile] = useState(null);
+  const [accountsOpen, setAccountsOpen] = useState(false);
 
   const goTab = (k) => {
     setSub(null);
@@ -105,6 +107,15 @@ export default function Shell(props) {
         break;
       case "premium":
         setSub("premium");
+        break;
+      case "news":
+        goTab("news");
+        break;
+      case "profile":
+        goTab("profile");
+        break;
+      case "accounts":
+        setAccountsOpen(true);
         break;
       case "promo":
         goTab("promo");
@@ -185,6 +196,7 @@ export default function Shell(props) {
         onInvite={invite}
         onLock={onLock}
         onPremium={() => setSub("premium")}
+        onAccounts={() => setAccountsOpen(true)}
         onToast={onToast}
       />
     );
@@ -244,11 +256,23 @@ export default function Shell(props) {
 
   return (
     <aside className="sidebar">
-      <TopBar searchActive={searchOpen && tab === "chats"} onSearch={toggleSearch} onAction={menuAction} />
+      <TopBar
+        me={me}
+        tab={tab}
+        sub={sub}
+        searchActive={searchOpen && tab === "chats"}
+        onSearch={toggleSearch}
+        onAction={menuAction}
+        onBackToChats={() => goTab("chats")}
+      />
       <div className="sidebar-body">
         <React.Suspense fallback={<Wait />}>{content}</React.Suspense>
       </div>
-      <BottomNav tab={sub ? "" : tab} onTab={goTab} badges={badges} />
+      {tab === "chats" && !sub && (
+        <button className="fab" onClick={() => setSub("contacts")} aria-label="Nouveau message">
+          <Icon name="pencil" size={26} />
+        </button>
+      )}
 
       <React.Suspense fallback={null}>
         {storyStart !== null && stories[storyStart] && (
@@ -265,6 +289,7 @@ export default function Shell(props) {
             }}
           />
         )}
+        {accountsOpen && me && <AccountsModal me={me} onClose={() => setAccountsOpen(false)} />}
         {newKind && (
           <NewChatModal
             kind={newKind}

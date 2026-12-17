@@ -12,6 +12,19 @@ const base = {
 export function Icon({ name, size = 24 }) {
   const p = { ...base, width: size, height: size, "aria-hidden": true };
   switch (name) {
+    case "menu":
+      return (
+        <svg {...p}>
+          <path d="M4 6.5h16M4 12h16M4 17.5h16" />
+        </svg>
+      );
+    case "pencil":
+      return (
+        <svg {...p}>
+          <path d="M4 20l4.2-1 10.3-10.3a2.1 2.1 0 0 0-3-3L5.2 16 4 20z" />
+          <path d="M14 7l3 3" />
+        </svg>
+      );
     case "chats":
       return (
         <svg {...p}>
@@ -96,4 +109,41 @@ export function Icon({ name, size = 24 }) {
     default:
       return null;
   }
+}
+
+// Étoile à facettes (style Telegram) : variant "premium" = dégradé violet-bleu-rose, "gold" = doré
+const STAR = (() => {
+  const cx = 12, cy = 12.8, R = 10.2, r = 4.5;
+  const pt = (rad, deg) => [cx + rad * Math.cos((deg * Math.PI) / 180), cy + rad * Math.sin((deg * Math.PI) / 180)];
+  const outer = [0, 1, 2, 3, 4].map((k) => pt(R, -90 + 72 * k));
+  const inner = [0, 1, 2, 3, 4].map((k) => pt(r, -54 + 72 * k));
+  const f = (p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`;
+  const outline = outer.map((o, k) => `${f(o)} ${f(inner[k])}`).join(" ");
+  // une facette par branche : centre, creux précédent, pointe, creux suivant
+  const facets = outer.map((o, k) => `${f([cx, cy])} ${f(inner[(k + 4) % 5])} ${f(o)} ${f(inner[k])}`);
+  return { outline, facets };
+})();
+
+let starId = 0;
+export function Star({ size = 24, variant = "premium" }) {
+  const id = `st${++starId}`;
+  const stops =
+    variant === "gold"
+      ? [["0", "#ffd84d"], ["1", "#f5a300"]]
+      : [["0", "#6c93ff"], ["0.55", "#976fff"], ["1", "#df69d1"]];
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" style={{ display: "inline-block", verticalAlign: "middle" }}>
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+          {stops.map(([o, c]) => (
+            <stop key={o} offset={o} stopColor={c} />
+          ))}
+        </linearGradient>
+      </defs>
+      <polygon points={STAR.outline} fill={`url(#${id})`} stroke={`url(#${id})`} strokeWidth="2.2" strokeLinejoin="round" />
+      {STAR.facets.map((p, k) => (
+        <polygon key={k} points={p} fill={k % 2 ? "#000" : "#fff"} opacity={k % 2 ? 0.1 : 0.2} />
+      ))}
+    </svg>
+  );
 }

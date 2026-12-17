@@ -12,6 +12,7 @@ import {
   sendReaction,
   sendText,
   sendVoice,
+  sendVideoNote,
   sendPoll,
   votePoll,
   sendLocation,
@@ -28,6 +29,7 @@ import ForwardModal from "./ForwardModal.jsx";
 import Lightbox from "./Lightbox.jsx";
 import SearchPanel from "./SearchPanel.jsx";
 import SponsoredCard from "./SponsoredCard.jsx";
+import { callsSupported, startCall } from "../calls.js";
 
 const ProfilePanel = React.lazy(() => import("./ProfilePanel.jsx"));
 
@@ -356,6 +358,12 @@ export default function ChatView({ dialog, dialogs, presence, onBack, onAction, 
       setReplyTo(null);
       addSent(sent);
     });
+  const sendVN = (vn) =>
+    guard(async () => {
+      const sent = await sendVideoNote(entity, vn, replyTo?.id);
+      setReplyTo(null);
+      addSent(sent);
+    });
   const sendP = (question, choices, multiple) => guard(async () => {
     const sent = await sendPoll(entity, question, choices, multiple, replyTo?.id);
     setReplyTo(null);
@@ -437,6 +445,16 @@ export default function ChatView({ dialog, dialogs, presence, onBack, onAction, 
             </div>
           </button>
           <span className="grow" />
+          {callsSupported() && entity.className === "User" && !entity.bot && !entity.self && (
+            <>
+              <button className="icon-btn" onClick={() => startCall(entity, true)} aria-label="Appel vidéo">
+                📹
+              </button>
+              <button className="icon-btn" onClick={() => startCall(entity)} aria-label="Appeler">
+                📞
+              </button>
+            </>
+          )}
           <button className="icon-btn" onClick={() => setPanel(panel === "search" ? null : "search")} aria-label="Rechercher">
             🔍
           </button>
@@ -509,6 +527,7 @@ export default function ChatView({ dialog, dialogs, presence, onBack, onAction, 
             onSendText={sendT}
             onSendFile={sendF}
             onSendVoice={sendV}
+            onSendVideoNote={sendVN}
             onSendPoll={sendP}
             onSendLocation={sendL}
             onSendContact={sendC}

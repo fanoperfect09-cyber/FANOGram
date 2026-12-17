@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Star } from "./Icons.jsx";
 import {
   addMember,
   canManage,
@@ -133,7 +134,7 @@ export default function GroupTools({ dialog, onOpenEntity, onLeave, onRenamed })
                 <span className="member-actions">
                   {e.className === "Chat" || e.className === "Channel" ? (
                     <button className="link-btn" onClick={() => toggleAdmin(m)} title="Administrateur">
-                      {m.role === "admin" ? "⭐" : "☆"}
+                      {m.role === "admin" ? <Star size={16} variant="gold" /> : "☆"}
                     </button>
                   ) : null}
                   <button className="link-btn danger" onClick={() => remove(m)} title="Retirer">

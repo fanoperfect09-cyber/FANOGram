@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { PREMIUM_PERKS, PREMIUM_PLANS, currency, fmtAlt, fmtPerMonth, fmtPrice } from "../plans.js";
 import { demoMode, usePremium } from "../premium.js";
 import { paymentsEnabled } from "../payments.js";
-import { Icon } from "./Icons.jsx";
+import { Icon, Star } from "./Icons.jsx";
 import CheckoutModal from "./CheckoutModal.jsx";
 
 const fmtDate = (ts) => new Date(ts).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
@@ -32,7 +32,7 @@ export default function PremiumPage({ me, onBack, onToast }) {
       </header>
       <div className="tab-scroll pad">
         <div className="premium-hero">
-          <div className="premium-star">⭐</div>
+          <div className="premium-star"><Star size={72} /></div>
           <h2>FANOGram Premium</h2>
           <p className="muted">Personnalisez FANOGram et soutenez le projet.</p>
           {premium.active && (

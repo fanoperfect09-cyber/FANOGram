@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { sendCode, signIn, signInWithPassword, signInWithQr } from "../telegram.js";
+import { sendCode, signIn, signInWithPassword, signInWithQr, listAccounts, cancelAddAccount } from "../telegram.js";
 import { humanError } from "../utils.js";
 
 // Connexion : par numéro de téléphone (code + 2FA) ou par QR code (scanné avec Telegram sur le téléphone)
@@ -12,6 +12,10 @@ export default function Login({ onDone }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [hasParked, setHasParked] = useState(false);
+  useEffect(() => {
+    listAccounts().then((l) => setHasParked(l.length > 0));
+  }, []);
 
   async function run(fn) {
     setError("");
@@ -57,6 +61,16 @@ export default function Login({ onDone }) {
         <img src="/icon.svg" alt="" className="logo" />
         <h1>FANOGram</h1>
         <p className="muted">Connectez-vous avec votre compte Telegram</p>
+        {hasParked && (
+          <button
+            className="link"
+            onClick={async () => {
+              if (await cancelAddAccount()) window.location.reload();
+            }}
+          >
+            ← Revenir à mon autre compte
+          </button>
+        )}
 
         {step === "phone" && (
           <div className="seg flat login-modes">
@@ -121,7 +135,10 @@ export default function Login({ onDone }) {
         <p className="legal">
           FANOGram est une application <b>non officielle</b> : elle utilise l'API de Telegram et fait partie de l'écosystème
           Telegram. Vos messages restent ceux de votre compte Telegram. FANOGram propose un abonnement Premium et la promotion
-          de canaux (publicité), et affiche les messages sponsorisés officiels de Telegram dans les canaux.
+          de canaux (publicité), et affiche les messages sponsorisés officiels de Telegram dans les canaux.{" "}
+          <a href="/privacy.html" target="_blank" rel="noreferrer noopener">Confidentialité</a> ·{" "}
+          <a href="/terms.html" target="_blank" rel="noreferrer noopener">Conditions</a> ·{" "}
+          <a href="/about.html" target="_blank" rel="noreferrer noopener">À propos</a>
         </p>
       </div>
     </div>

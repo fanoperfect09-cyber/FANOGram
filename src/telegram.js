@@ -8,9 +8,9 @@ import { DeletedMessage } from "telegram/events/DeletedMessage";
 import { Raw } from "telegram/events/Raw";
 import { generateRandomBigInt } from "telegram/Helpers";
 import bigInt from "big-integer";
-import { getStoredSession, storeSession, wipeLocalSession } from "./security.js";
+import { getStoredSession, storeSession, wipeLocalSession, getParked, setParked } from "./security.js";
 import { idbGet, idbSet } from "./idb.js";
-import { prepareFile } from "./media.js";
+import { prepareFile, prepareProfilePhoto } from "./media.js";
 import { locale } from "./i18n.js";
 
 const API_ID = Number(import.meta.env.VITE_TG_API_ID);
@@ -96,15 +96,86 @@ export async function signInWithPassword(password) {
   saveSession();
 }
 
+// Déconnecte le compte actuel. S'il y a d'autres comptes rangés, le premier est repris et la fonction renvoie "switched"
+// (la page doit alors être rechargée).
 export async function logout() {
   try {
     if (client) await client.invoke(new Api.auth.LogOut());
   } catch {}
-  wipeLocalSession();
   try {
     if (client) await client.disconnect();
   } catch {}
   client = null;
+  const parked = await getParked();
+  if (parked.length) {
+    const next = parked.shift();
+    await setParked(parked);
+    await storeSession(next.session);
+    return "switched";
+  }
+  wipeLocalSession();
+  return "none";
+}
+
+// ----- Plusieurs comptes Telegram sur le même appareil -----
+export async function listAccounts() {
+  const parked = await getParked();
+  return parked.map(({ id, label }) => ({ id, label }));
+}
+
+async function parkCurrent() {
+  if (!client) return;
+  let id = "";
+  let label = "Compte";
+  try {
+    const me = await client.getMe();
+    id = String(me.id);
+    label = entityName(me) + (me.username ? ` (@${me.username})` : "");
+  } catch {}
+  const session = client.session.save();
+  if (!session) return;
+  const parked = (await getParked()).filter((a) => !id || a.id !== id);
+  parked.push({ id, label, session });
+  await setParked(parked);
+}
+
+// Range le compte actuel et ouvre l'écran de connexion pour en ajouter un autre
+export async function addAccount() {
+  await parkCurrent();
+  await storeSession("");
+  await resetClient();
+}
+
+// Range le compte actuel et reprend le compte « id »
+export async function switchAccount(id) {
+  const parked = await getParked();
+  const target = parked.find((a) => a.id === id);
+  if (!target) return false;
+  const rest = parked.filter((a) => a.id !== id);
+  await setParked(rest);
+  // le compte actuel rejoint la liste (parkCurrent relit la liste mise à jour)
+  await parkCurrent();
+  await storeSession(target.session);
+  await resetClient();
+  return true;
+}
+
+// Depuis l'écran de connexion : abandonner l'ajout et revenir au dernier compte rangé
+export async function cancelAddAccount() {
+  const parked = await getParked();
+  if (!parked.length) return false;
+  const last = parked.pop();
+  await setParked(parked);
+  await storeSession(last.session);
+  await resetClient();
+  return true;
+}
+
+export async function removeAccount(id) {
+  const parked = await getParked();
+  const target = parked.find((a) => a.id === id);
+  await setParked(parked.filter((a) => a.id !== id));
+  return target;
 }
 
 // --- Connexion par QR code : l'utilisateur scanne avec Telegram sur son téléphone ---
@@ -405,6 +476,33 @@ export async function sendVoice(entity, voice, duration, replyTo) {
   return c.sendFile(entity, opts);
 }
 
+// Message vidéo rond (carré, 60 s max). Telegram attend du MP4 ; en WebM il peut s'afficher comme une vidéo normale.
+export async function sendVideoNote(entity, vn, replyTo) {
+  const c = await createClient();
+  const buffer = Buffer.from(vn.bytes);
+  const mp4 = (vn.mime || "").includes("mp4");
+  const file = new CustomFile(`video_note.${mp4 ? "mp4" : "webm"}`, buffer.length, "", buffer);
+  const opts = {
+    file,
+    mimeType: vn.mime || "video/mp4",
+    videoNote: true,
+    forceDocument: false,
+    supportsStreaming: true,
+    workers: 1,
+    attributes: [
+      new Api.DocumentAttributeVideo({
+        roundMessage: true,
+        supportsStreaming: true,
+        duration: Math.max(1, Math.round(vn.seconds)),
+        w: vn.size,
+        h: vn.size,
+      }),
+    ],
+  };
+  if (replyTo) opts.replyTo = replyTo;
+  return c.sendFile(entity, opts);
+}
+
 export async function editMessage(entity, id, text) {
   const c = await createClient();
   return c.editMessage(entity, { message: id, text });
@@ -500,13 +598,34 @@ export async function markRead(entity) {
 
 // Télécharge une miniature/photo en Blob URL
 const mediaCache = new Map();
+// Choisit une miniature de taille raisonnable (≤ 720 px) au lieu de télécharger la photo complète
+function bestThumb(message) {
+  const sizes = message.photo?.sizes || message.document?.thumbs || [];
+  const ok = sizes.filter((s) => s.className === "PhotoSize" && s.w);
+  let pick = null;
+  for (const s of ok) if (s.w <= 720 && (!pick || s.w > pick.w)) pick = s;
+  if (!pick && ok.length) pick = ok.reduce((a, b) => (a.w < b.w ? a : b));
+  return pick;
+}
+
 export async function loadThumb(message) {
   const key = `${message.chatId}_${message.id}`;
   if (mediaCache.has(key)) return mediaCache.get(key);
+  const dkey = `thumb_${key}`;
+  try {
+    const saved = await idbGet(dkey);
+    if (saved?.blob && Date.now() - saved.at < 7 * 86400000) {
+      const url = URL.createObjectURL(saved.blob);
+      mediaCache.set(key, url);
+      return url;
+    }
+  } catch {}
   const c = await createClient();
-  const buf = await c.downloadMedia(message, { thumb: message.photo ? undefined : 0 });
+  const buf = await c.downloadMedia(message, { thumb: bestThumb(message) || 0 });
   if (!buf || !buf.length) return null;
-  const url = URL.createObjectURL(new Blob([buf], { type: "image/jpeg" }));
+  const blob = new Blob([buf], { type: "image/jpeg" });
+  idbSet(dkey, { blob, at: Date.now() }).catch?.(() => {});
+  const url = URL.createObjectURL(blob);
   mediaCache.set(key, url);
   return url;
 }
@@ -539,9 +658,9 @@ export async function loadAvatar(entity) {
   }
 }
 
-export async function downloadFile(message) {
+export async function downloadFile(message, onProgress) {
   const c = await createClient();
-  const buf = await c.downloadMedia(message);
+  const buf = await c.downloadMedia(message, { progressCallback: progressFn(onProgress) });
   const name = message.file?.name || `fichier_${message.id}`;
   const url = URL.createObjectURL(new Blob([buf]));
   const a = document.createElement("a");
@@ -553,11 +672,21 @@ export async function downloadFile(message) {
 
 // Télécharge le média complet (photo en grand, audio, vidéo) et renvoie une URL lisible par le navigateur
 const fullCache = new Map();
-export async function loadFullMedia(message) {
+function progressFn(cb) {
+  if (!cb) return undefined;
+  return (done, total) => {
+    try {
+      const t = Number(total.toString());
+      if (t > 0) cb(Math.min(99, Math.round((Number(done.toString()) / t) * 100)));
+    } catch {}
+  };
+}
+
+export async function loadFullMedia(message, onProgress) {
   const key = `full_${message.chatId}_${message.id}`;
   if (fullCache.has(key)) return fullCache.get(key);
   const c = await createClient();
-  const buf = await c.downloadMedia(message);
+  const buf = await c.downloadMedia(message, { progressCallback: progressFn(onProgress) });
   if (!buf || !buf.length) return null;
   let type = message.photo ? "image/jpeg" : message.file?.mimeType || "application/octet-stream";
   // Les vocaux ogg/opus sont parfois annoncés « application/ogg » : Chrome Android veut « audio/ogg »
@@ -811,12 +940,32 @@ export async function updateUsername(username) {
 
 export async function uploadProfilePhoto(file) {
   const c = await createClient();
-  const uploaded = await c.uploadFile({ file, workers: 1 });
+  let custom;
+  try {
+    custom = await prepareProfilePhoto(file);
+  } catch {
+    throw new Error("Cette image n'est pas lisible. Choisissez une photo JPG ou PNG.");
+  }
+  const uploaded = await c.uploadFile({ file: custom, workers: 1 });
   await c.invoke(new Api.photos.UploadProfilePhoto({ file: uploaded }));
+}
+
+export async function deleteProfilePhotos() {
+  const c = await createClient();
+  const r = await c.invoke(new Api.photos.GetUserPhotos({ userId: "me", offset: 0, maxId: bigInt(0), limit: 1 }));
+  const list = (r.photos || []).filter((p) => p.className === "Photo");
+  if (list.length) {
+    await c.invoke(
+      new Api.photos.DeletePhotos({
+        id: list.map((p) => new Api.InputPhoto({ id: p.id, accessHash: p.accessHash, fileReference: p.fileReference })),
+      })
+    );
+  }
 }
 
 export function clearAvatarCache(entity) {
   mediaCache.delete(`avatar_${entity.id}`);
+  idbSet(`avatar_${entity.id}`, null); // copie gardée sur l'appareil, sinon l'ancienne photo revient
 }
 
 // --- Appareils connectés ---

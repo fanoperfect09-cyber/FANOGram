@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import MediaPicker from "./MediaPicker.jsx";
 import MediaPreview from "./MediaPreview.jsx";
 import { startVoice, voiceEncoderSupported } from "../voice.js";
+import { videoNoteSupported } from "../videonote.js";
+import VideoNoteRecorder from "./VideoNoteRecorder.jsx";
 import { getDraft, setDraft } from "../drafts.js";
 import { getContacts, entityName } from "../telegram.js";
 
@@ -10,13 +12,14 @@ function pickMime() {
   return opts.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
 }
 
-export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing, onCancel, onSendText, onSendFile, onSendVoice, onSendPoll, onSendLocation, onSendContact, onEdit, busy }) {
+export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing, onCancel, onSendText, onSendFile, onSendVoice, onSendVideoNote, onSendPoll, onSendLocation, onSendContact, onEdit, busy }) {
   const [text, setText] = useState(() => getDraft(draftKey));
   const textRef = useRef(text);
   const stash = useRef("");
   const stashed = useRef(false);
   const [emoji, setEmoji] = useState(false);
   const [extras, setExtras] = useState(false);
+  const [vnOpen, setVnOpen] = useState(false);
   const [pollOpen, setPollOpen] = useState(false);
   const [pollQuestion, setPollQuestion] = useState("");
   const [pollChoices, setPollChoices] = useState(["", ""]);
@@ -263,11 +266,13 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
         <div className="extra-menu">
           <button type="button" onClick={() => mediaRef.current?.click()}>🖼️ Photo ou vidéo</button>
           <button type="button" onClick={() => fileRef.current?.click()}>📎 Fichier</button>
+          {videoNoteSupported() && <button type="button" onClick={() => { setExtras(false); setVnOpen(true); }}>⭕ Message vidéo</button>}
           <button type="button" onClick={() => { setExtras(false); setPollOpen(true); }}>📊 Créer un sondage</button>
           <button type="button" onClick={shareLocation}>📍 Envoyer ma position</button>
           <button type="button" onClick={openContacts}>👤 Partager un contact</button>
         </div>
       )}
+      {vnOpen && <VideoNoteRecorder onClose={() => setVnOpen(false)} onSend={onSendVideoNote} />}
       {pollOpen && (
         <div className="feature-overlay" onClick={() => setPollOpen(false)}>
           <form className="feature-modal" onClick={(e) => e.stopPropagation()} onSubmit={submitPoll}>

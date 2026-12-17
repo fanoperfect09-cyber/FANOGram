@@ -63,6 +63,22 @@ async function toCustomFile(blobOrFile, name) {
   return new CustomFile(name, buffer.length, "", buffer);
 }
 
+// Photo de profil : recadrage carré au centre, 640 px, JPEG (format attendu par Telegram)
+export async function prepareProfilePhoto(file) {
+  const img = await loadImage(file);
+  const side = Math.min(img.naturalWidth, img.naturalHeight);
+  const out = Math.min(640, side);
+  const canvas = document.createElement("canvas");
+  canvas.width = out;
+  canvas.height = out;
+  const sx = (img.naturalWidth - side) / 2;
+  const sy = (img.naturalHeight - side) / 2;
+  canvas.getContext("2d").drawImage(img, sx, sy, side, side, 0, 0, out, out);
+  const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.92));
+  if (!blob) throw new Error("Image illisible");
+  return toCustomFile(blob, "profil.jpg");
+}
+
 // Renvoie { file, kind: "photo" | "video" | "document", opts }
 export async function prepareFile(file, { asFile = false } = {}) {
   const type = (file.type || "").toLowerCase();

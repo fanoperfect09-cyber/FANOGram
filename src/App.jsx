@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { configOk, isAuthorized, logout, resetClient } from "./telegram.js";
-import { getAutoLock, isPinEnabled, isUnlocked } from "./security.js";
+import { getAutoLock, isPinEnabled, isUnlocked, wipeParked } from "./security.js";
 import { applyAccent, usePrefs } from "./prefs.js";
 import { usePremium } from "./premium.js";
 import Login from "./components/Login.jsx";
@@ -105,6 +105,7 @@ export default function App() {
   if (state === "loading") return <Loading text="Connexion à Telegram…" />;
 
   const forgot = async () => {
+    wipeParked();
     await resetClient();
     setLocked(false);
     setState("login");
@@ -137,8 +138,9 @@ export default function App() {
           onFontSize={setFontSize}
           onLock={lockNow}
           onLogout={async () => {
-            await logout();
-            setState("login");
+            const r = await logout();
+            if (r === "switched") window.location.reload();
+            else setState("login");
           }}
         />
       </React.Suspense>
