@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import MediaPicker from "./MediaPicker.jsx";
+import MediaPreview from "./MediaPreview.jsx";
+import { startVoice, voiceEncoderSupported } from "../voice.js";
 import { getDraft, setDraft } from "../drafts.js";
 import { getContacts, entityName } from "../telegram.js";
 
@@ -23,6 +25,9 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
   const [contactsLoading, setContactsLoading] = useState(false);
   const [rec, setRec] = useState(null); // { seconds }
   const fileRef = useRef(null);
+  const mediaRef = useRef(null);
+  const voiceRef = useRef(null);
+  const [pending, setPending] = useState(null); // fichiers choisis, en attente d'aperçu
   const inputRef = useRef(null);
   const recRef = useRef({ mr: null, chunks: [], start: 0, timer: null, cancelled: false });
 
@@ -74,12 +79,26 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
     setEmoji(false);
   }
 
-  async function onFile(e) {
-    const f = e.target.files?.[0];
+  function onFile(e) {
+    const list = Array.from(e.target.files || []);
     e.target.value = "";
-    if (!f) return;
-    await onSendFile(f, text.trim());
+    setExtras(false);
+    if (list.length) setPending({ files: list, caption: text.trim() });
+  }
+
+  function onPaste(e) {
+    const files = Array.from(e.clipboardData?.files || []);
+    if (files.length) {
+      e.preventDefault();
+      setPending({ files, caption: text.trim() });
+    }
+  }
+
+  async function sendPending({ files, caption, asFile }) {
+    setPending(null);
+    await onSendFile({ files, caption, asFile });
     setText("");
+    setDraft(draftKey, "");
   }
 
   function onKey(e) {
@@ -88,6 +107,22 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
   }
 
   async function startRec() {
+    // Voie principale : Opus dans Ogg, le format des notes vocales Telegram (s'affiche comme vocal, pas comme fichier)
+    if (voiceEncoderSupported()) {
+      try {
+        const v = await startVoice();
+        const r = recRef.current;
+        voiceRef.current = v;
+        r.start = Date.now();
+        r.cancelled = false;
+        setRec({ seconds: 0 });
+        r.timer = setInterval(() => setRec({ seconds: Math.floor((Date.now() - r.start) / 1000) }), 500);
+        return;
+      } catch {
+        alert("Impossible d'accéder au micro. Autorisez-le dans votre navigateur.");
+        return;
+      }
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mime = pickMime();
@@ -147,8 +182,22 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
     setPollChoices(["", ""]);
   }
 
-  function stopRec(cancel) {
+  async function stopRec(cancel) {
     const r = recRef.current;
+    const v = voiceRef.current;
+    if (v) {
+      voiceRef.current = null;
+      clearInterval(r.timer);
+      setRec(null);
+      if (cancel || (Date.now() - r.start) / 1000 < 0.7) return v.cancel();
+      try {
+        const out = await v.stop();
+        await onSendVoice(out, out.seconds);
+      } catch (e) {
+        alert(e.message || "L'enregistrement audio a échoué.");
+      }
+      return;
+    }
     r.cancelled = cancel;
     if (r.mr && r.mr.state !== "inactive") r.mr.stop();
   }
@@ -198,8 +247,22 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
           }}
         />
       )}
+      {pending && (
+        <MediaPreview
+          files={pending.files}
+          caption={pending.caption}
+          onChange={(files) => setPending((p) => ({ ...p, files }))}
+          onSend={sendPending}
+          onCancel={(c) => {
+            setPending(null);
+            if (c) setText(c);
+          }}
+        />
+      )}
       {extras && (
         <div className="extra-menu">
+          <button type="button" onClick={() => mediaRef.current?.click()}>🖼️ Photo ou vidéo</button>
+          <button type="button" onClick={() => fileRef.current?.click()}>📎 Fichier</button>
           <button type="button" onClick={() => { setExtras(false); setPollOpen(true); }}>📊 Créer un sondage</button>
           <button type="button" onClick={shareLocation}>📍 Envoyer ma position</button>
           <button type="button" onClick={openContacts}>👤 Partager un contact</button>
@@ -236,17 +299,19 @@ export default function Composer({ draftKey, entity, onSendDoc, replyTo, editing
         </div>
       )}
       <form className="composer" onSubmit={submit}>
-        <input type="file" ref={fileRef} onChange={onFile} hidden />
-        <button type="button" className="icon-btn" onClick={() => setExtras((v) => !v)} aria-label="Autres options" title="Sondage, position, contact">＋</button>
+        <input type="file" ref={fileRef} onChange={onFile} multiple hidden />
+        <input type="file" ref={mediaRef} onChange={onFile} accept="image/*,video/*" multiple hidden />
+        <button type="button" className="icon-btn" onClick={() => setExtras((v) => !v)} aria-label="Autres options" title="Photo, fichier, sondage, position, contact">＋</button>
         <button type="button" className="icon-btn" onClick={() => setEmoji((v) => !v)} aria-label="Emojis, stickers et GIF">
           😊
         </button>
         {!editing && (
-          <button type="button" className="icon-btn" onClick={() => fileRef.current?.click()} aria-label="Joindre un fichier">
+          <button type="button" className="icon-btn" onClick={() => mediaRef.current?.click()} aria-label="Joindre une photo ou un fichier">
             📎
           </button>
         )}
         <textarea
+          onPaste={onPaste}
           ref={inputRef}
           rows={1}
           value={text}

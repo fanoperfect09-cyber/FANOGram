@@ -60,7 +60,7 @@ export default function CheckoutModal({ order, onClose, onPaid }) {
       <div className="modal checkout" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <b>
-            {order.title} · {fmtPrice(order.price)}
+            {order.title} · {fmtPrice(order)}
           </b>
           <button className="icon-btn" onClick={onClose} aria-label="Fermer">
             ✕

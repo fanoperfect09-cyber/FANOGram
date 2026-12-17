@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { PREMIUM_PERKS, PREMIUM_PLANS, fmtPrice } from "../plans.js";
+import { PREMIUM_PERKS, PREMIUM_PLANS, currency, fmtAlt, fmtPerMonth, fmtPrice } from "../plans.js";
 import { demoMode, usePremium } from "../premium.js";
 import { paymentsEnabled } from "../payments.js";
 import { Icon } from "./Icons.jsx";
@@ -19,7 +19,7 @@ export default function PremiumPage({ me, onBack, onToast }) {
       onToast?.("Le paiement sera disponible très bientôt.");
       return;
     }
-    setCheckout({ kind: "premium", planId: plan.id, title: `Premium ${plan.label}`, price: plan.price });
+    setCheckout({ kind: "premium", planId: plan.id, title: `Premium ${plan.label}`, price: plan.price, eur: plan.eur, currency: currency() });
   }
 
   return (
@@ -60,14 +60,14 @@ export default function PremiumPage({ me, onBack, onToast }) {
             <button key={p.id} className={`plan ${planId === p.id ? "on" : ""}`} onClick={() => setPlanId(p.id)}>
               {p.badge && <span className="plan-badge">{p.badge}</span>}
               <b>{p.label}</b>
-              <span className="plan-price">{fmtPrice(p.price)}</span>
-              <small className="muted">{p.note}</small>
+              <span className="plan-price">{fmtPrice(p)}</span>
+              <small className="muted">{p.months > 1 ? `Soit ${fmtPerMonth(p, p.months)} / mois · ${fmtAlt(p)}` : `${p.note} · ${fmtAlt(p)}`}</small>
             </button>
           ))}
         </div>
 
         <button className="primary" onClick={pay} disabled={!paymentsEnabled}>
-          {paymentsEnabled ? `Payer ${fmtPrice(plan.price)}` : "Paiement bientôt disponible"}
+          {paymentsEnabled ? `Payer ${fmtPrice(plan)}` : "Paiement bientôt disponible"}
         </button>
         {!paymentsEnabled && (
           <p className="muted small center">

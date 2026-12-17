@@ -1,16 +1,17 @@
+import { locale } from "./i18n.js";
 export function formatTime(unixSeconds) {
   if (!unixSeconds) return "";
   const d = new Date(unixSeconds * 1000);
   const now = new Date();
   const sameDay = d.toDateString() === now.toDateString();
-  if (sameDay) return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (sameDay) return d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   const diffDays = (now - d) / 86400000;
-  if (diffDays < 7) return d.toLocaleDateString("fr-FR", { weekday: "short" });
-  return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "2-digit" });
+  if (diffDays < 7) return d.toLocaleDateString(locale(), { weekday: "short" });
+  return d.toLocaleDateString(locale(), { day: "2-digit", month: "2-digit", year: "2-digit" });
 }
 
 export function formatClock(unixSeconds) {
-  return new Date(unixSeconds * 1000).toLocaleTimeString("fr-FR", {
+  return new Date(unixSeconds * 1000).toLocaleTimeString(locale(), {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -33,12 +34,12 @@ export function dayLabel(unixSeconds) {
   if (diff === 0) return "Aujourd'hui";
   if (diff === 1) return "Hier";
   if (diff > 1 && diff < 7) {
-    const w = d.toLocaleDateString("fr-FR", { weekday: "long" });
+    const w = d.toLocaleDateString(locale(), { weekday: "long" });
     return w.charAt(0).toUpperCase() + w.slice(1);
   }
   const opts = { day: "numeric", month: "long" };
   if (d.getFullYear() !== now.getFullYear()) opts.year = "numeric";
-  return d.toLocaleDateString("fr-FR", opts);
+  return d.toLocaleDateString(locale(), opts);
 }
 
 export function initials(name = "") {

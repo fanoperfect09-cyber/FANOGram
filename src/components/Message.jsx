@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { unpackWaveform } from "../voice.js";
 import { downloadFile, getMessagesByIds, loadFullMedia, loadMediaBytes, loadThumb } from "../telegram.js";
 import { formatClock } from "../utils.js";
 import { QUICK_REACTIONS } from "../emojis.js";
@@ -18,24 +19,158 @@ function Linkify({ text }) {
   );
 }
 
+const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const RATES = [1, 1.5, 2];
+
+// Lecteur de messages vocaux et de fichiers audio (style Telegram).
+// Sur Android, le navigateur refuse de lancer un son « tout seul » après un téléchargement :
+// on lance donc la lecture dès que le son est prêt, et si c'est refusé, le bouton ▶ reste actif.
+function VoicePlayer({ message }) {
+  const [src, setSrc] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [pos, setPos] = useState(0);
+  const [rateIdx, setRateIdx] = useState(0);
+  const [error, setError] = useState(false);
+  const ref = useRef(null);
+  const wantPlay = useRef(false);
+  const attr = message.document?.attributes?.find?.((a) => a.className === "DocumentAttributeAudio");
+  const isVoice = Boolean(attr?.voice || message.voice);
+  const total = attr?.duration || message.file?.duration || 0;
+  const bars = useMemo(() => {
+    const w = unpackWaveform(attr?.waveform, 36);
+    if (w) return w;
+    return Array.from({ length: 36 }, (_, i) => 0.25 + 0.6 * Math.abs(Math.sin(i * 1.7 + (message.id % 7))));
+  }, [message.id]);
+
+  async function toggle() {
+    const el = ref.current;
+    if (src && el) {
+      if (el.paused) el.play().catch(() => setError(true));
+      else el.pause();
+      return;
+    }
+    setLoading(true);
+    setError(false);
+    try {
+      const url = await loadFullMedia(message);
+      if (!url) throw new Error("vide");
+      wantPlay.current = true;
+      setSrc(url);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function onReady() {
+    const el = ref.current;
+    if (el && wantPlay.current) {
+      wantPlay.current = false;
+      el.play().catch(() => {});
+    }
+  }
+
+  function seek(e) {
+    const el = ref.current;
+    const dur = el?.duration && isFinite(el.duration) ? el.duration : total;
+    if (!el || !dur) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    el.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur;
+  }
+
+  function cycleRate() {
+    const next = (rateIdx + 1) % RATES.length;
+    setRateIdx(next);
+    if (ref.current) ref.current.playbackRate = RATES[next];
+  }
+
+  const dur = (ref.current?.duration && isFinite(ref.current.duration) ? ref.current.duration : total) || 0;
+  const frac = dur ? Math.min(1, pos / dur) : 0;
+  return (
+    <div className={`voice ${isVoice ? "" : "audio-file"}`}>
+      <button className="voice-play" onClick={toggle} disabled={loading} aria-label={playing ? "Pause" : "Lecture"}>
+        {loading ? "⏳" : playing ? "❚❚" : "▶"}
+      </button>
+      <div className="voice-body">
+        {isVoice ? (
+          <div className="voice-wave" onClick={seek} role="slider" aria-label="Position">
+            {bars.map((b, i) => (
+              <span key={i} className={i / bars.length < frac ? "on" : ""} style={{ height: `${Math.max(12, b * 100)}%` }} />
+            ))}
+          </div>
+        ) : (
+          <div className="voice-title">{message.file?.name || attr?.title || "Audio"}</div>
+        )}
+        <div className="voice-meta">
+          <span>{playing || pos > 0 ? fmtDur(pos) : fmtDur(dur)}</span>
+          {src && (
+            <button type="button" className="voice-rate" onClick={cycleRate}>
+              {RATES[rateIdx]}×
+            </button>
+          )}
+        </div>
+        {error && <div className="voice-err">Lecture impossible sur cet appareil.</div>}
+      </div>
+      {src && (
+        <audio
+          ref={ref}
+          src={src}
+          preload="auto"
+          playsInline
+          onCanPlay={onReady}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => {
+            setPlaying(false);
+            setPos(0);
+          }}
+          onTimeUpdate={(e) => setPos(e.currentTarget.currentTime)}
+          onError={() => setError(true)}
+        />
+      )}
+    </div>
+  );
+}
+
 function Player({ message, kind }) {
   const [src, setSrc] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState(false);
 
   async function load() {
     setLoading(true);
+    setErr(false);
     try {
-      setSrc(await loadFullMedia(message));
+      const url = await loadFullMedia(message);
+      if (!url) throw new Error("vide");
+      setSrc(url);
+    } catch {
+      setErr(true);
     } finally {
       setLoading(false);
     }
   }
 
   if (src) {
-    return kind === "video" ? (
-      <video className="media-img" src={src} controls autoPlay playsInline />
-    ) : (
-      <audio src={src} controls autoPlay />
+    return (
+      <video
+        className="media-img"
+        src={src}
+        controls
+        playsInline
+        preload="auto"
+        ref={(el) => el && el.paused && !el.dataset.started && ((el.dataset.started = "1"), el.play().catch(() => {}))}
+      />
+    );
+  }
+  if (err) {
+    return (
+      <button className="file" onClick={load}>
+        <span>⚠️</span>
+        <span>Échec du chargement. Toucher pour réessayer.</span>
+      </button>
     );
   }
   const dur = message.file?.duration || message.document?.attributes?.find?.((a) => a.duration)?.duration;
@@ -68,7 +203,7 @@ function Media({ message, onOpenImage }) {
   }, [message.id]);
 
   if (isVideo) return <Player message={message} kind="video" />;
-  if (isVoice) return <Player message={message} kind="audio" />;
+  if (isVoice) return <VoicePlayer message={message} />;
   if (hasThumb) {
     return src ? (
       <img

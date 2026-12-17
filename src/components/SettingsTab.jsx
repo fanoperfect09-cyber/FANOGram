@@ -19,6 +19,7 @@ import {
   validPin,
 } from "../security.js";
 import { ACCENTS, setPref, usePrefs } from "../prefs.js";
+import { switchLang } from "../i18n.js";
 import { usePremium } from "../premium.js";
 import { idbClear } from "../idb.js";
 import Avatar from "./Avatar.jsx";
@@ -50,9 +51,7 @@ const TTLS = [
 ];
 const LANGS = [
   { k: "fr", label: "Français", ready: true },
-  { k: "en", label: "English", ready: false },
-  { k: "es", label: "Español", ready: false },
-  { k: "pt", label: "Português", ready: false },
+  { k: "en", label: "English", ready: true },
 ];
 
 function Row({ icon, label, hint, onClick, danger }) {
@@ -396,7 +395,7 @@ function Language({ onBack }) {
           key={l.k}
           className="set-row"
           disabled={!l.ready}
-          onClick={() => l.ready && setPref("lang", l.k)}
+          onClick={() => l.ready && prefs.lang !== l.k && switchLang(l.k, setPref)}
           style={!l.ready ? { opacity: 0.55 } : undefined}
         >
           <span className="grow">{l.label}</span>
@@ -404,7 +403,19 @@ function Language({ onBack }) {
           {l.ready && prefs.lang === l.k && <span>✓</span>}
         </button>
       ))}
-      <p className="muted small">FANOGram est pour l'instant disponible en français. D'autres langues arriveront dans une prochaine version.</p>
+      <p className="muted small">Choisissez la langue de l'application. Le changement s'applique tout de suite.</p>
+      <div className="menu-label no-pad">Devise des prix</div>
+      <div className="seg flat wrap">
+        {[
+          { k: "auto", label: "Automatique" },
+          { k: "EUR", label: "Euro (€)" },
+          { k: "XOF", label: "Franc CFA (FCFA)" },
+        ].map((c) => (
+          <button key={c.k} className={prefs.currency === c.k ? "on" : ""} onClick={() => setPref("currency", c.k)}>
+            {c.label}
+          </button>
+        ))}
+      </div>
     </SubPage>
   );
 }
@@ -455,6 +466,7 @@ export default function SettingsTab({
   onPremium,
 }) {
   const [page, setPage] = useState(null);
+  const prefs = usePrefs();
   const premium = usePremium();
 
   if (page === "devices") return <Devices onBack={() => setPage(null)} />;
@@ -480,7 +492,7 @@ export default function SettingsTab({
         <div className="about">
           <img src="/icon.svg" alt="" className="logo" />
           <h2>FANOGram</h2>
-          <p className="muted">Version 1.0 · application non officielle</p>
+          <p className="muted">Version 1.2 · application non officielle</p>
           <p className="muted small">
             FANOGram utilise l'API de Telegram et fait partie de l'écosystème Telegram. C'est un client indépendant : vos
             messages restent ceux de votre compte Telegram. FANOGram n'est ni créé ni approuvé par Telegram.
@@ -517,7 +529,7 @@ export default function SettingsTab({
       <Row icon="🔔" label="Notifications" onClick={() => setPage("notifs")} />
       <Row icon="🔐" label="Confidentialité et sécurité" onClick={() => setPage("security")} />
       <Row icon="🎨" label="Apparence" hint={THEMES.find((t) => t.k === theme)?.label} onClick={() => setPage("look")} />
-      <Row icon="🌍" label="Langue" hint="Français" onClick={() => setPage("lang")} />
+      <Row icon="🌍" label="Langue" hint={prefs.lang === "en" ? "English" : "Français"} onClick={() => setPage("lang")} />
       <Row icon="💾" label="Données et stockage" onClick={() => setPage("data")} />
       <Row icon="💻" label="Appareils connectés" onClick={() => setPage("devices")} />
       <Row icon="🔗" label="Inviter des amis" onClick={onInvite} />

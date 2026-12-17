@@ -8,7 +8,7 @@ import {
   getMessagesByIds,
   markRead,
   sendDocument,
-  sendFile,
+  sendFiles,
   sendReaction,
   sendText,
   sendVoice,
@@ -338,11 +338,11 @@ export default function ChatView({ dialog, dialogs, presence, onBack, onAction, 
       setReplyTo(null);
       addSent(sent);
     });
-  const sendF = (f, caption) =>
+  const sendF = ({ files, caption, asFile }) =>
     guard(async () => {
-      const sent = await sendFile(entity, f, caption, replyTo?.id);
+      const list = await sendFiles(entity, files, { caption, asFile, replyTo: replyTo?.id });
       setReplyTo(null);
-      addSent(sent);
+      list.forEach(addSent);
     });
   const sendD = (doc) =>
     guard(async () => {

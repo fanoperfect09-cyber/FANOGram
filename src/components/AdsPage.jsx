@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { AD_CATEGORIES, AD_MAX_TEXT, AD_PLANS, fmtPrice } from "../plans.js";
+import { AD_CATEGORIES, AD_MAX_TEXT, AD_PLANS, currency, fmtPrice } from "../plans.js";
 import { deleteDraft, loadDrafts, saveDraft } from "../ads.js";
 import { paymentsEnabled } from "../payments.js";
 import { canManage } from "../telegram.js";
@@ -40,6 +40,8 @@ export default function AdsPage({ me, dialogs, onToast }) {
       planId: plan.id,
       title: `Promotion « ${plan.goal} »`,
       price: plan.price,
+      eur: plan.eur,
+      currency: currency(),
       channel: username,
       text: text.trim(),
       category,
@@ -71,9 +73,9 @@ export default function AdsPage({ me, dialogs, onToast }) {
               <span className="ad-plan-ico">{p.icon}</span>
               <span>
                 <b>{p.goal}</b>
-                <small className="muted block">{p.days} jours de diffusion</small>
+                <small className="muted block">{`${p.days} jours de diffusion`}</small>
               </span>
-              <span className="plan-price">{fmtPrice(p.price)}</span>
+              <span className="plan-price">{fmtPrice(p)}</span>
             </div>
             <ul>
               {p.perks.map((x) => (
@@ -147,7 +149,7 @@ export default function AdsPage({ me, dialogs, onToast }) {
       </label>
 
       <button className="primary" disabled={!ready || !paymentsEnabled} onClick={pay}>
-        {paymentsEnabled ? `Payer ${fmtPrice(plan.price)}` : "Paiement bientôt disponible"}
+        {paymentsEnabled ? `Payer ${fmtPrice(plan)}` : "Paiement bientôt disponible"}
       </button>
       <button className="primary ghost-btn" disabled={!validUser || !text.trim()} onClick={save}>
         Enregistrer en brouillon

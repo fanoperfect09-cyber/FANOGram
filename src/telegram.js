@@ -10,6 +10,8 @@ import { generateRandomBigInt } from "telegram/Helpers";
 import bigInt from "big-integer";
 import { getStoredSession, storeSession, wipeLocalSession } from "./security.js";
 import { idbGet, idbSet } from "./idb.js";
+import { prepareFile } from "./media.js";
+import { locale } from "./i18n.js";
 
 const API_ID = Number(import.meta.env.VITE_TG_API_ID);
 const API_HASH = import.meta.env.VITE_TG_API_HASH;
@@ -341,41 +343,63 @@ export async function sendText(entity, text, replyTo) {
   return c.sendMessage(entity, opts);
 }
 
-export async function sendFile(entity, file, caption = "", replyTo) {
+// Envoie un ou plusieurs fichiers (photos, vidéos, documents) avec légende et progression.
+// items = [{ file: File, asFile?: boolean }] ; renvoie la liste des messages envoyés.
+export async function sendFiles(entity, files, { caption = "", replyTo, asFile = false, onProgress } = {}) {
   const c = await createClient();
-  const opts = { file, caption, forceDocument: false };
-  if (replyTo) opts.replyTo = replyTo;
-  return c.sendFile(entity, opts);
+  const prepared = [];
+  for (const f of files) prepared.push(await prepareFile(f, { asFile }));
+  const sent = [];
+  const progressCallback = (p) => onProgress && onProgress(typeof p === "number" ? p : Number(p) || 0);
+  const albumable = prepared.length > 1 && prepared.length <= 10 && prepared.every((p) => p.kind === "photo");
+  if (albumable) {
+    const opts = { file: prepared.map((p) => p.file), caption, forceDocument: false, progressCallback };
+    if (replyTo) opts.replyTo = replyTo;
+    const r = await c.sendFile(entity, opts);
+    return Array.isArray(r) ? r : [r];
+  }
+  for (let i = 0; i < prepared.length; i++) {
+    const p = prepared[i];
+    const opts = { file: p.file, caption: i === 0 ? caption : "", workers: 1, progressCallback, ...p.opts };
+    if (replyTo && i === 0) opts.replyTo = replyTo;
+    sent.push(await c.sendFile(entity, opts));
+  }
+  return sent;
 }
 
-// Message vocal enregistré avec le micro (Blob audio)
-export async function sendVoice(entity, blob, duration, replyTo) {
+export async function sendFile(entity, file, caption = "", replyTo) {
+  const r = await sendFiles(entity, [file], { caption, replyTo });
+  return r[0];
+}
+
+// Message vocal : { bytes: Uint8Array (Ogg/Opus), mime, seconds, waveform } ou, en secours, un Blob.
+export async function sendVoice(entity, voice, duration, replyTo) {
   const c = await createClient();
-  if (!blob || !blob.size) throw new Error("Le message vocal est vide.");
-
-  // Utiliser CustomFile + Buffer évite l'erreur GramJS
-  // « Cannot use [object File] as file » rencontrée sur certains navigateurs mobiles.
-  const mimeType = (blob.type || "audio/webm").split(";")[0].toLowerCase();
-  const ext = mimeType.includes("ogg") ? "ogg"
-    : mimeType.includes("mp4") ? "m4a"
-    : mimeType.includes("wav") ? "wav"
-    : "webm";
-  const bytes = await blob.arrayBuffer();
-  const buffer = Buffer.from(bytes);
-  const file = new CustomFile(`vocal.${ext}`, buffer.length, "", buffer);
-
+  let buffer;
+  let mimeType;
+  let waveform;
+  let seconds = duration;
+  if (voice && voice.bytes) {
+    buffer = Buffer.from(voice.bytes);
+    mimeType = voice.mime || "audio/ogg";
+    waveform = voice.waveform;
+    seconds = voice.seconds || duration;
+  } else {
+    if (!voice || !voice.size) throw new Error("Le message vocal est vide.");
+    mimeType = (voice.type || "audio/webm").split(";")[0].toLowerCase();
+    buffer = Buffer.from(await voice.arrayBuffer());
+  }
+  const ext = mimeType.includes("ogg") ? "ogg" : mimeType.includes("mp4") ? "m4a" : "webm";
+  const file = new CustomFile(`voice.${ext}`, buffer.length, "", buffer);
+  const attr = { voice: true, duration: Math.max(1, Math.round(seconds)) };
+  if (waveform) attr.waveform = Buffer.from(waveform);
   const opts = {
     file,
     mimeType,
     voiceNote: true,
     forceDocument: false,
     workers: 1,
-    attributes: [
-      new Api.DocumentAttributeAudio({
-        voice: true,
-        duration: Math.max(1, Math.round(duration)),
-      }),
-    ],
+    attributes: [new Api.DocumentAttributeAudio(attr)],
   };
   if (replyTo) opts.replyTo = replyTo;
   return c.sendFile(entity, opts);
@@ -453,8 +477,8 @@ export function statusText(status) {
       const d = new Date(status.wasOnline * 1000);
       const same = d.toDateString() === new Date().toDateString();
       return same
-        ? `vu à ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`
-        : `vu le ${d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}`;
+        ? `vu à ${d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}`
+        : `vu le ${d.toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" })}`;
     }
     case "UserStatusRecently":
       return "vu récemment";
@@ -535,7 +559,9 @@ export async function loadFullMedia(message) {
   const c = await createClient();
   const buf = await c.downloadMedia(message);
   if (!buf || !buf.length) return null;
-  const type = message.photo ? "image/jpeg" : message.file?.mimeType || "application/octet-stream";
+  let type = message.photo ? "image/jpeg" : message.file?.mimeType || "application/octet-stream";
+  // Les vocaux ogg/opus sont parfois annoncés « application/ogg » : Chrome Android veut « audio/ogg »
+  if (/ogg|opus/.test(type) && !type.startsWith("audio/")) type = "audio/ogg";
   const url = URL.createObjectURL(new Blob([buf], { type }));
   fullCache.set(key, url);
   return url;

@@ -9,6 +9,7 @@ const DEFAULTS = {
   notifPreview: true, // afficher le texte du message
   notifSound: true,
   lang: "fr",
+  currency: "auto", // auto | EUR | XOF
   accent: "blue", // couleurs d'accent : réservées à Premium sauf « blue »
 };
 
@@ -18,7 +19,10 @@ let cache = null;
 function load() {
   if (cache) return cache;
   try {
-    cache = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+    const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+    cache = { ...DEFAULTS, ...saved };
+    // Première visite : langue du navigateur (français si le navigateur est en français, sinon anglais)
+    if (!saved.lang) cache.lang = /^fr/i.test(navigator.language || "") ? "fr" : "en";
   } catch {
     cache = { ...DEFAULTS };
   }
