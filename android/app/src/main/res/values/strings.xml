@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FANOGram</string>
+    <string name="title_activity_main">FANOGram</string>
+    <string name="package_name">com.fanogram.app</string>
+    <string name="custom_url_scheme">com.fanogram.app</string>
+</resources>
