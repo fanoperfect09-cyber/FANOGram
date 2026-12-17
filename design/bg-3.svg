@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1400" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="g3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8f1ff"/><stop offset="1" stop-color="#f3e9ff"/></linearGradient>
+    <g id="bub"><path d="M20 0h60a20 20 0 0 1 20 20v28a20 20 0 0 1-20 20H40l-22 16 6-20A20 20 0 0 1 0 48V20A20 20 0 0 1 20 0z"/></g>
+  </defs>
+  <rect width="800" height="1400" fill="url(#g3)"/>
+  <g fill="#2a6df4" opacity=".09">
+    <use href="#bub" transform="translate(60 80) rotate(-12)"/><use href="#bub" transform="translate(420 40) scale(1.4) rotate(8)"/>
+    <use href="#bub" transform="translate(640 300) rotate(15)"/><use href="#bub" transform="translate(180 360) scale(1.7) rotate(-6)"/>
+    <use href="#bub" transform="translate(520 560) scale(1.2) rotate(-14)"/><use href="#bub" transform="translate(40 700) rotate(10)"/>
+    <use href="#bub" transform="translate(330 820) scale(1.5) rotate(6)"/><use href="#bub" transform="translate(650 900) rotate(-8)"/>
+    <use href="#bub" transform="translate(120 1080) scale(1.3) rotate(-10)"/><use href="#bub" transform="translate(470 1190) scale(1.6) rotate(12)"/>
+    <use href="#bub" transform="translate(690 1290) rotate(-5)"/>
+  </g>
+  <g fill="#8b5cff" opacity=".08">
+    <use href="#bub" transform="translate(300 200) scale(.9) rotate(18)"/><use href="#bub" transform="translate(40 500) scale(1.1) rotate(-20)"/>
+    <use href="#bub" transform="translate(600 700) scale(1.3) rotate(10)"/><use href="#bub" transform="translate(260 1000) scale(.9) rotate(-15)"/><use href="#bub" transform="translate(60 1280) rotate(14)"/>
+  </g>
+</svg>

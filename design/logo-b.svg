@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="b-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1b4b"/><stop offset="1" stop-color="#0a0b24"/></linearGradient>
+    <linearGradient id="b-back" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9a3c"/><stop offset="1" stop-color="#ff3d8b"/></linearGradient>
+    <linearGradient id="b-front" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82ff"/><stop offset="1" stop-color="#19d3ff"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#b-bg)"/>
+  <circle cx="400" cy="120" r="120" fill="#ff3d8b" opacity=".12"/>
+  <circle cx="110" cy="420" r="140" fill="#19d3ff" opacity=".10"/>
+  <g transform="translate(512 0) scale(-1 1) translate(40 36)">
+    <path d="M150 100h190a56 56 0 0 1 56 56v100a56 56 0 0 1-56 56H210l-70 50 18-62a56 56 0 0 1-8-44V156a56 56 0 0 1 56-56z" fill="url(#b-back)"/>
+  </g>
+  <path d="M130 170h200a62 62 0 0 1 62 62v100a62 62 0 0 1-62 62H212l-80 58 20-70a62 62 0 0 1-84-50V232a62 62 0 0 1 62-62z" transform="translate(30 30)" fill="url(#b-front)"/>
+  <g fill="#fff" transform="translate(30 30)">
+    <rect x="152" y="212" width="32" height="132" rx="9"/>
+    <rect x="152" y="212" width="108" height="32" rx="9"/>
+    <rect x="152" y="268" width="84" height="30" rx="9"/>
+  </g>
+</svg>

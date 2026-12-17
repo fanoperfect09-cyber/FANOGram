@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1400" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b1464"/><stop offset=".5" stop-color="#3b1f9e"/><stop offset="1" stop-color="#0d4fd6"/></linearGradient>
+    <filter id="bl1"><feGaussianBlur stdDeviation="70"/></filter>
+  </defs>
+  <rect width="800" height="1400" fill="url(#g1)"/>
+  <g filter="url(#bl1)"><circle cx="150" cy="200" r="260" fill="#ff3d8b" opacity=".55"/><circle cx="700" cy="480" r="280" fill="#19d3ff" opacity=".5"/><circle cx="260" cy="1050" r="300" fill="#8b5cff" opacity=".6"/><circle cx="720" cy="1250" r="220" fill="#ff9a3c" opacity=".4"/></g>
+</svg>
