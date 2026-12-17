@@ -4,7 +4,7 @@
 const VERSION = "fanogram-v2";
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
-const PRECACHE = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"];
+const PRECACHE = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/bg-night.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
