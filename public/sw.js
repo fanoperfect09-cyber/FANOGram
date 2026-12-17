@@ -1,7 +1,7 @@
 /* FANOGram — service worker
    Rôle : ouvrir l'application même sans réseau (fichiers de l'interface).
    Les messages, eux, viennent toujours de Telegram en direct (WebSocket) : ils ne passent pas ici. */
-const VERSION = "fanogram-v1";
+const VERSION = "fanogram-v2";
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 const PRECACHE = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"];
