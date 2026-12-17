@@ -40,6 +40,13 @@ export function Icon({ name, size = 24 }) {
           <path d="M4 21a8 8 0 0 1 16 0" />
         </svg>
       );
+    case "promo":
+      return (
+        <svg {...p}>
+          <path d="M4 10v4h3l7 4V6L7 10H4z" />
+          <path d="M17.5 9a4 4 0 0 1 0 6" />
+        </svg>
+      );
     case "search":
       return (
         <svg {...p}>

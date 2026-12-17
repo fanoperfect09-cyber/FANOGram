@@ -5,6 +5,9 @@ import { formatTime } from "../utils.js";
 import { folderDialogs, unreadOf } from "../folders.js";
 import { entityName, searchPublic } from "../telegram.js";
 import { getDraft, useDrafts } from "../drafts.js";
+import DialogSheet from "./DialogSheet.jsx";
+
+const PAGE = 40; // nombre de discussions affichées à la fois (la liste s'allonge quand on défile)
 
 // Contenu de l'onglet « Échanges » : dossiers, liste des discussions, archives, recherche
 export default function Sidebar({
@@ -21,15 +24,27 @@ export default function Sidebar({
   view,
   onViewChange,
   onOpenEntity,
+  onNewChat,
+  banner,
 }) {
   useDrafts(); // se met à jour quand un brouillon change
   const [folderId, setFolderId] = useState("all"); // "all" | id d'un dossier
   const [dmenu, setDmenu] = useState(null); // discussion dont le menu est ouvert
   const [global, setGlobal] = useState([]);
+  const [shown, setShown] = useState(PAGE);
   const pressTimer = useRef(null);
   const longPressed = useRef(false);
 
   const currentFolder = folders.find((f) => f.id === folderId) || null;
+
+  // Si le dossier affiché a été supprimé, on revient à « Toutes »
+  useEffect(() => {
+    if (folderId !== "all" && !currentFolder) setFolderId("all");
+  }, [folders]);
+
+  useEffect(() => {
+    setShown(PAGE);
+  }, [view, folderId, q]);
 
   // Archives : on charge la liste la première fois qu'on l'ouvre
   useEffect(() => {
@@ -131,7 +146,24 @@ export default function Sidebar({
         </nav>
       )}
 
-      <div className="dialogs">
+      <div
+        className="dialogs"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (shown < list.length && el.scrollHeight - el.scrollTop - el.clientHeight < 600) setShown((n) => n + PAGE);
+        }}
+      >
+        {view === "main" && currentFolder && (
+          <div className="folder-bar">
+            <button className="link-btn" onClick={() => onAction("renameFolder", currentFolder)}>
+              ✏️ Renommer
+            </button>
+            <button className="link-btn danger" onClick={() => onAction("deleteFolder", currentFolder)}>
+              🗑️ Supprimer le dossier
+            </button>
+          </div>
+        )}
+        {view === "main" && !currentFolder && !query && banner}
         {view === "main" && !currentFolder && !query && (
           <button className="dialog archive-row" onClick={() => onViewChange("archive")}>
             <span className="archive-ico">📦</span>
@@ -148,7 +180,7 @@ export default function Sidebar({
           </p>
         )}
 
-        {list.map((d) => {
+        {list.slice(0, shown).map((d) => {
           const typing = presence.typing[d.id];
           const pinned = d.folderPinned ?? d.pinned;
           const draft = d.id !== activeId ? getDraft(d.id) : "";
@@ -219,39 +251,19 @@ export default function Sidebar({
         )}
       </div>
 
+      {onNewChat && !query && (
+        <button className="fab" onClick={onNewChat} aria-label="Nouvelle discussion" title="Nouvelle discussion">
+          ✎
+        </button>
+      )}
+
       {dmenu && (
-        <>
-          <div className="menu-backdrop" onClick={() => setDmenu(null)} />
-          <div className="dsheet">
-            <div className="dsheet-title">{dmenu.title}</div>
-            {view !== "archive" && (
-              <button
-                onClick={() => {
-                  onAction(dmenu, "pin");
-                  setDmenu(null);
-                }}
-              >
-                {dmenu.pinned ? "📌 Désépingler" : "📌 Épingler"}
-              </button>
-            )}
-            <button
-              onClick={() => {
-                onAction(dmenu, "mute");
-                setDmenu(null);
-              }}
-            >
-              {dmenu.muted ? "🔔 Activer les notifications" : "🔕 Mettre en sourdine"}
-            </button>
-            <button
-              onClick={() => {
-                onAction(dmenu, "archive");
-                setDmenu(null);
-              }}
-            >
-              {view === "archive" ? "📤 Désarchiver" : "📦 Archiver"}
-            </button>
-          </div>
-        </>
+        <DialogSheet
+          dialog={{ ...dmenu, archived: view === "archive" }}
+          folders={folders}
+          onAction={onAction}
+          onClose={() => setDmenu(null)}
+        />
       )}
     </div>
   );

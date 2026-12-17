@@ -37,3 +37,8 @@ export function folderDialogs(f, dialogs) {
 export function unreadOf(list) {
   return list.reduce((n, d) => n + (d.muted ? 0 : d.unread), 0);
 }
+
+// La discussion fait-elle partie de ce dossier ? (utilisé par le menu « Dossiers… »)
+export function inFolder(f, d) {
+  return matchFolder(f, d);
+}

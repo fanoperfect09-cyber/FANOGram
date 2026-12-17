@@ -11,7 +11,7 @@ import Avatar from "./Avatar.jsx";
 import { Icon } from "./Icons.jsx";
 import { humanError } from "../utils.js";
 
-export default function ProfileTab({ me, onUpdated, onOpenSaved, onOpenNews, onSettings }) {
+export default function ProfileTab({ me, onUpdated, onOpenSaved, onOpenNews, onSettings, onPremium }) {
   const [info, setInfo] = useState(null);
   const [edit, setEdit] = useState(false);
   const [ver, setVer] = useState(0);
@@ -132,6 +132,11 @@ export default function ProfileTab({ me, onUpdated, onOpenSaved, onOpenNews, onS
         <dd>{me.username ? `@${me.username}` : "—"}</dd>
       </dl>
 
+      <button className="set-row" onClick={onPremium}>
+        <span className="set-ico">⭐</span>
+        <span className="grow">FANOGram Premium</span>
+        <Icon name="chevron" size={18} />
+      </button>
       <button className="set-row" onClick={onOpenSaved}>
         <span className="set-ico">🔖</span>
         <span className="grow">Messages enregistrés</span>

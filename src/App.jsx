@@ -1,7 +1,13 @@
-import React, { useEffect, useState } from "react";
-import { configOk, isAuthorized, logout } from "./telegram.js";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { configOk, isAuthorized, logout, resetClient } from "./telegram.js";
+import { getAutoLock, isPinEnabled, isUnlocked } from "./security.js";
+import { applyAccent, usePrefs } from "./prefs.js";
+import { usePremium } from "./premium.js";
 import Login from "./components/Login.jsx";
-import Messenger from "./components/Messenger.jsx";
+import LockScreen from "./components/LockScreen.jsx";
+
+// Le gros morceau de l'application n'est chargé qu'une fois connecté (démarrage plus rapide)
+const Messenger = React.lazy(() => import("./components/Messenger.jsx"));
 
 function readTheme() {
   try {
@@ -11,7 +17,7 @@ function readTheme() {
   }
 }
 
-const FONT_PX = { small: "14px", normal: "16px", large: "18px" };
+const FONT_PX = { small: "14px", normal: "16px", large: "18px", xlarge: "20px" };
 
 function readFont() {
   try {
@@ -21,10 +27,21 @@ function readFont() {
   }
 }
 
+const Loading = ({ text = "Chargement…" }) => (
+  <div className="center-screen">
+    <div className="spinner" />
+    <p>{text}</p>
+  </div>
+);
+
 export default function App() {
-  const [state, setState] = useState("loading"); // loading | login | app | config
+  const [state, setState] = useState("loading"); // loading | locked | login | app | config
+  const [locked, setLocked] = useState(false); // verrouillage manuel / automatique pendant l'utilisation
   const [theme, setTheme] = useState(readTheme);
   const [fontSize, setFontSize] = useState(readFont);
+  const prefs = usePrefs();
+  const premium = usePremium();
+  const hiddenAt = useRef(0);
 
   useEffect(() => {
     document.documentElement.style.fontSize = FONT_PX[fontSize] || "16px";
@@ -42,23 +59,58 @@ export default function App() {
     } catch {}
   }, [theme]);
 
+  // Couleur d'accentuation (les couleurs autres que le bleu sont réservées à Premium)
   useEffect(() => {
+    applyAccent(premium.active ? prefs.accent : "blue");
+  }, [prefs.accent, premium.active]);
+
+  const boot = useCallback(() => {
     if (!configOk) {
       setState("config");
       return;
     }
+    if (isPinEnabled() && !isUnlocked()) {
+      setState("locked");
+      return;
+    }
+    setState("loading");
     isAuthorized()
       .then((ok) => setState(ok ? "app" : "login"))
       .catch(() => setState("login"));
   }, []);
 
-  if (state === "loading")
-    return (
-      <div className="center-screen">
-        <div className="spinner" />
-        <p>Connexion à Telegram…</p>
-      </div>
-    );
+  useEffect(boot, [boot]);
+
+  // Verrouillage automatique : quand l'application reste en arrière-plan plus longtemps que le délai choisi
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden) {
+        hiddenAt.current = Date.now();
+        return;
+      }
+      const minutes = getAutoLock();
+      if (isPinEnabled() && minutes > 0 && hiddenAt.current && Date.now() - hiddenAt.current > minutes * 60000) {
+        setLocked(true);
+      }
+      hiddenAt.current = 0;
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  const lockNow = useCallback(() => {
+    if (isPinEnabled()) setLocked(true);
+  }, []);
+
+  if (state === "loading") return <Loading text="Connexion à Telegram…" />;
+
+  const forgot = async () => {
+    await resetClient();
+    setLocked(false);
+    setState("login");
+  };
+
+  if (state === "locked") return <LockScreen onUnlocked={boot} onForgot={forgot} />;
 
   if (state === "config")
     return (
@@ -76,15 +128,28 @@ export default function App() {
   if (state === "login") return <Login onDone={() => setState("app")} />;
 
   return (
-    <Messenger
-      theme={theme}
-      onTheme={setTheme}
-      fontSize={fontSize}
-      onFontSize={setFontSize}
-      onLogout={async () => {
-        await logout();
-        setState("login");
-      }}
-    />
+    <>
+      <React.Suspense fallback={<Loading />}>
+        <Messenger
+          theme={theme}
+          onTheme={setTheme}
+          fontSize={fontSize}
+          onFontSize={setFontSize}
+          onLock={lockNow}
+          onLogout={async () => {
+            await logout();
+            setState("login");
+          }}
+        />
+      </React.Suspense>
+      {locked && (
+        <div className="lock-cover">
+          <LockScreen
+            onUnlocked={() => setLocked(false)}
+            onForgot={forgot}
+          />
+        </div>
+      )}
+    </>
   );
 }

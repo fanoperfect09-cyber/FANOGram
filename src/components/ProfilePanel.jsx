@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { getProfileInfo, loadThumb, searchMessages, statusText, downloadFile } from "../telegram.js";
 import Avatar from "./Avatar.jsx";
+import GroupTools from "./GroupTools.jsx";
 
 const TABS = [
   { k: "photos", label: "Photos" },
@@ -24,8 +25,9 @@ function Thumb({ message, onOpen }) {
   );
 }
 
-export default function ProfilePanel({ dialog, onClose, onOpenImage }) {
+export default function ProfilePanel({ dialog, onClose, onOpenImage, onOpenEntity, onLeave }) {
   const e = dialog.entity;
+  const isGroupish = e.className === "Chat" || e.className === "Channel";
   const [info, setInfo] = useState(null);
   const [tab, setTab] = useState("photos");
   const [items, setItems] = useState([]);
@@ -89,6 +91,8 @@ export default function ProfilePanel({ dialog, onClose, onOpenImage }) {
             </>
           )}
         </dl>
+
+        {isGroupish && <GroupTools dialog={dialog} onOpenEntity={onOpenEntity} onLeave={onLeave} />}
 
         <div className="tabs">
           {TABS.map((t) => (

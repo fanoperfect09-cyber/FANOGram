@@ -2,18 +2,24 @@ import React, { useMemo, useState } from "react";
 import TopBar from "./TopBar.jsx";
 import BottomNav from "./BottomNav.jsx";
 import StoriesRow from "./StoriesRow.jsx";
-import StoryViewer from "./StoryViewer.jsx";
-import StoryPost from "./StoryPost.jsx";
 import Sidebar from "./Sidebar.jsx";
 import NewsTab from "./NewsTab.jsx";
-import SettingsTab from "./SettingsTab.jsx";
-import ProfileTab from "./ProfileTab.jsx";
 import ContactsPanel from "./ContactsPanel.jsx";
-import NewChatModal from "./NewChatModal.jsx";
+import PromoSection from "./PromoSection.jsx";
 import { Icon } from "./Icons.jsx";
 import { unreadOf } from "../folders.js";
 import { markAllRead } from "../telegram.js";
 
+// Écrans chargés seulement quand on les ouvre (démarrage plus rapide)
+const StoryViewer = React.lazy(() => import("./StoryViewer.jsx"));
+const StoryPost = React.lazy(() => import("./StoryPost.jsx"));
+const SettingsTab = React.lazy(() => import("./SettingsTab.jsx"));
+const ProfileTab = React.lazy(() => import("./ProfileTab.jsx"));
+const NewChatModal = React.lazy(() => import("./NewChatModal.jsx"));
+const PremiumPage = React.lazy(() => import("./PremiumPage.jsx"));
+const AdsPage = React.lazy(() => import("./AdsPage.jsx"));
+
+const Wait = () => <p className="muted pad center">Chargement…</p>;
 const THEME_ORDER = ["auto", "light", "dark"];
 
 // Colonne de gauche : barre du haut (FANOGram, recherche, ⋮), contenu de l'onglet, barre du bas
@@ -31,6 +37,7 @@ export default function Shell(props) {
     fontSize,
     onFontSize,
     onLogout,
+    onLock,
     onOpen,
     onOpenEntity,
     onChatCreated,
@@ -42,7 +49,7 @@ export default function Shell(props) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [q, setQ] = useState("");
   const [chatView, setChatView] = useState("main"); // main | archive
-  const [sub, setSub] = useState(null); // null | "contacts"
+  const [sub, setSub] = useState(null); // null | "contacts" | "premium"
   const [newKind, setNewKind] = useState(null); // null | "group" | "channel"
   const [storyStart, setStoryStart] = useState(null);
   const [postFile, setPostFile] = useState(null);
@@ -96,6 +103,15 @@ export default function Shell(props) {
         onRefreshDialogs();
         onToast("Toutes les discussions sont lues");
         break;
+      case "premium":
+        setSub("premium");
+        break;
+      case "promo":
+        goTab("promo");
+        break;
+      case "lock":
+        if (onLock) onLock();
+        break;
       case "calls":
         onToast("Les appels arrivent avec l'application mobile.");
         break;
@@ -119,6 +135,7 @@ export default function Shell(props) {
     () => ({
       chats: unreadOf(dialogs),
       news: stories.filter((g) => !g.mine && g.unread).length,
+      promo: 0,
       settings: 0,
       profile: 0,
     }),
@@ -137,6 +154,10 @@ export default function Shell(props) {
         onNew={setNewKind}
       />
     );
+  } else if (sub === "premium") {
+    content = <PremiumPage me={me} onBack={() => setSub(null)} onToast={onToast} />;
+  } else if (tab === "promo") {
+    content = <AdsPage me={me} dialogs={dialogs} onToast={onToast} />;
   } else if (tab === "news") {
     content = (
       <NewsTab
@@ -147,6 +168,8 @@ export default function Shell(props) {
         onOpenStory={setStoryStart}
         onPickFile={setPostFile}
         onOpenDialog={onOpen}
+        onOpenEntity={onOpenEntity}
+        onToast={onToast}
       />
     );
   } else if (tab === "settings") {
@@ -160,6 +183,9 @@ export default function Shell(props) {
         onProfile={() => goTab("profile")}
         onLogout={onLogout}
         onInvite={invite}
+        onLock={onLock}
+        onPremium={() => setSub("premium")}
+        onToast={onToast}
       />
     );
   } else if (tab === "profile") {
@@ -170,6 +196,7 @@ export default function Shell(props) {
         onOpenSaved={() => me && onOpenEntity(me)}
         onOpenNews={() => goTab("news")}
         onSettings={() => goTab("settings")}
+        onPremium={() => setSub("premium")}
       />
     );
   } else {
@@ -208,6 +235,8 @@ export default function Shell(props) {
           view={chatView}
           onViewChange={setChatView}
           onOpenEntity={onOpenEntity}
+          onNewChat={() => setSub("contacts")}
+          banner={<PromoSection compact onOpenEntity={onOpenEntity} onToast={onToast} />}
         />
       </>
     );
@@ -216,34 +245,38 @@ export default function Shell(props) {
   return (
     <aside className="sidebar">
       <TopBar searchActive={searchOpen && tab === "chats"} onSearch={toggleSearch} onAction={menuAction} />
-      <div className="sidebar-body">{content}</div>
+      <div className="sidebar-body">
+        <React.Suspense fallback={<Wait />}>{content}</React.Suspense>
+      </div>
       <BottomNav tab={sub ? "" : tab} onTab={goTab} badges={badges} />
 
-      {storyStart !== null && stories[storyStart] && (
-        <StoryViewer groups={stories} start={storyStart} onClose={() => setStoryStart(null)} onChanged={reloadStories} />
-      )}
-      {postFile && (
-        <StoryPost
-          file={postFile}
-          onClose={() => setPostFile(null)}
-          onPosted={() => {
-            setPostFile(null);
-            reloadStories();
-            onToast("Statut publié");
-          }}
-        />
-      )}
-      {newKind && (
-        <NewChatModal
-          kind={newKind}
-          onClose={() => setNewKind(null)}
-          onCreated={(id) => {
-            setNewKind(null);
-            setSub(null);
-            onChatCreated(id);
-          }}
-        />
-      )}
+      <React.Suspense fallback={null}>
+        {storyStart !== null && stories[storyStart] && (
+          <StoryViewer groups={stories} start={storyStart} onClose={() => setStoryStart(null)} onChanged={reloadStories} />
+        )}
+        {postFile && (
+          <StoryPost
+            file={postFile}
+            onClose={() => setPostFile(null)}
+            onPosted={() => {
+              setPostFile(null);
+              reloadStories();
+              onToast("Statut publié");
+            }}
+          />
+        )}
+        {newKind && (
+          <NewChatModal
+            kind={newKind}
+            onClose={() => setNewKind(null)}
+            onCreated={(id) => {
+              setNewKind(null);
+              setSub(null);
+              onChatCreated(id);
+            }}
+          />
+        )}
+      </React.Suspense>
     </aside>
   );
 }

@@ -4,6 +4,7 @@ import { Icon } from "./Icons.jsx";
 const ITEMS = [
   { k: "news", label: "Actualités", icon: "news" },
   { k: "chats", label: "Échanges", icon: "chats" },
+  { k: "promo", label: "Promouvoir", icon: "promo" },
   { k: "settings", label: "Paramètres", icon: "settings" },
   { k: "profile", label: "Profil", icon: "profile" },
 ];

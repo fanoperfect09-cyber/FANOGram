@@ -1,25 +1,60 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  createFolder,
+  deleteFolder,
   dialogFromEntity,
   getDialogs,
   getFolders,
   getMe,
   getStories,
+  leaveDialog,
+  markDialogRead,
   onDeletedMessages,
   onEditedMessage,
   onNewMessage,
   onPresence,
   previewOf,
+  renameFolder,
   setArchived,
-  setMuted,
+  setInFolder,
+  setMuteFor,
   setPinned,
+  setUnreadMark,
 } from "../telegram.js";
 import { emit } from "../bus.js";
 import { humanError } from "../utils.js";
+import { idbGet, idbSet } from "../idb.js";
+import { getPrefs, shouldNotify } from "../prefs.js";
+import { refreshPremium } from "../premium.js";
 import Shell from "./Shell.jsx";
-import ChatView from "./ChatView.jsx";
 
-export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSize }) {
+// Les écrans lourds ne sont chargés que lorsqu'on en a besoin
+const ChatView = React.lazy(() => import("./ChatView.jsx"));
+
+const CACHE_KEY = "dialogs-v1";
+const INITIAL_LIMIT = 60; // première liste rapide, puis liste complète en arrière-plan
+const FULL_LIMIT = 150;
+
+// Version « légère » d'une discussion, enregistrée sur l'appareil pour afficher la liste tout de suite
+const light = (d) => ({
+  id: d.id,
+  title: d.title,
+  unread: d.unread,
+  pinned: d.pinned,
+  date: d.date,
+  preview: d.preview,
+  isGroup: d.isGroup,
+  isChannel: d.isChannel,
+  isUser: d.isUser,
+  isBot: d.isBot,
+  isContact: d.isContact,
+  isBroadcast: d.isBroadcast,
+  muted: d.muted,
+  readInboxMaxId: d.readInboxMaxId,
+  topId: d.topId,
+});
+
+export default function Messenger({ onLogout, onLock, theme, onTheme, fontSize, onFontSize }) {
   const [me, setMe] = useState(null);
   const [dialogs, setDialogs] = useState([]);
   const [active, setActive] = useState(null);
@@ -32,16 +67,24 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
   const [stories, setStories] = useState([]);
   const [storiesLoading, setStoriesLoading] = useState(true);
   const activeRef = useRef(null);
+  const dialogsRef = useRef([]);
   const typingTimers = useRef({});
   const archivedLoaded = useRef(false);
+  const gotFresh = useRef(false);
 
   activeRef.current = active;
+  dialogsRef.current = dialogs;
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (limit = FULL_LIMIT) => {
     try {
-      const list = await getDialogs(150);
+      const list = await getDialogs(limit);
+      gotFresh.current = true;
       setDialogs(list);
+      idbSet(CACHE_KEY, list.map(light));
       return list;
+    } catch (e) {
+      // hors ligne : on garde la liste déjà affichée
+      return null;
     } finally {
       setLoading(false);
     }
@@ -54,7 +97,16 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
       .finally(() => setStoriesLoading(false));
   }, []);
 
-  const refreshMe = useCallback(() => getMe().then(setMe).catch(() => {}), []);
+  const refreshMe = useCallback(
+    () =>
+      getMe()
+        .then((u) => {
+          setMe(u);
+          refreshPremium(String(u.id));
+        })
+        .catch(() => {}),
+    []
+  );
 
   const loadFolders = useCallback(() => {
     getFolders().then(setFolders).catch(() => {});
@@ -69,22 +121,66 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
     }
   }, []);
 
-  function showToast(t) {
+  const showToast = useCallback((t) => {
     setToast(t);
     setTimeout(() => setToast(""), 3000);
-  }
+  }, []);
 
-  // Actions du menu d'une discussion : pin | mute | archive
+  // Actions du menu d'une discussion (type, discussion, argument)
   const onAction = useCallback(
-    async (d, action) => {
+    async (type, d, arg) => {
+      if (d?.cached) {
+        showToast("Connexion en cours, patientez un instant…");
+        return;
+      }
       try {
-        if (action === "pin") await setPinned(d.entity, !d.pinned);
-        if (action === "mute") await setMuted(d.entity, !d.muted);
-        if (action === "archive") {
-          const toArchive = !d.archivedNow;
-          await setArchived(d.entity, toArchive);
-          if (toArchive && activeRef.current?.id === d.id) setActive(null);
-          showToast(toArchive ? "Discussion archivée" : "Discussion désarchivée");
+        switch (type) {
+          case "pin":
+            await setPinned(d.entity, Boolean(arg));
+            break;
+          case "mute":
+            await setMuteFor(d.entity, arg);
+            showToast(arg === 0 ? "Notifications réactivées" : "Discussion mise en sourdine");
+            break;
+          case "read":
+            await markDialogRead(d.entity);
+            break;
+          case "unread":
+            await setUnreadMark(d.entity, true);
+            break;
+          case "archive":
+            await setArchived(d.entity, Boolean(arg));
+            if (arg && activeRef.current?.id === d.id) setActive(null);
+            showToast(arg ? "Discussion archivée" : "Discussion désarchivée");
+            break;
+          case "folder":
+            await setInFolder(arg.folder.id, d.entity, arg.inside);
+            loadFolders();
+            showToast(arg.inside ? `Ajoutée au dossier « ${arg.folder.title} »` : "Retirée du dossier");
+            break;
+          case "newFolder":
+            await createFolder(arg, d.entity);
+            loadFolders();
+            showToast(`Dossier « ${arg} » créé`);
+            break;
+          case "renameFolder": {
+            const name = window.prompt("Nouveau nom du dossier (12 lettres max)", d.title);
+            if (!name || !name.trim()) return;
+            await renameFolder(d.id, name.trim().slice(0, 12));
+            loadFolders();
+            return;
+          }
+          case "deleteFolder":
+            if (!window.confirm(`Supprimer le dossier « ${d.title} » ? Vos discussions ne sont pas supprimées.`)) return;
+            await deleteFolder(d.id);
+            loadFolders();
+            return;
+          case "leave":
+            await leaveDialog(d.entity, arg);
+            if (activeRef.current?.id === d.id) setActive(null);
+            showToast(d.isUser ? "Discussion supprimée" : "Vous avez quitté la discussion");
+            break;
+          default:
         }
       } catch (e) {
         showToast(humanError(e));
@@ -92,14 +188,23 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
       await refresh();
       if (archivedLoaded.current) await loadArchive();
     },
-    [refresh, loadArchive]
+    [refresh, loadArchive, loadFolders, showToast]
   );
 
   useEffect(() => {
-    getMe().then(setMe).catch(() => {});
-    refresh();
+    // Affichage immédiat de la dernière liste connue pendant que la vraie liste se charge
+    idbGet(CACHE_KEY).then((saved) => {
+      if (Array.isArray(saved) && !gotFresh.current) {
+        setDialogs(saved.map((d) => ({ ...d, entity: null, cached: true })));
+        setLoading(false);
+      }
+    });
+    refreshMe();
+    refresh(INITIAL_LIMIT).then(() => setTimeout(() => refresh(FULL_LIMIT), 2500));
     loadFolders();
-    loadStories();
+    // Les statuts passent après la liste des discussions
+    const storiesTimer = setTimeout(loadStories, 1200);
+
     const offs = [];
     let dead = false;
     const add = (p) => p.then((off) => (dead ? off() : offs.push(off)));
@@ -136,8 +241,17 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
         });
         // Fin de "écrit…" dès que le message arrive
         setPresence((p) => ({ ...p, typing: { ...p.typing, [chatId]: false } }));
-        if (!msg.out && document.hidden && "Notification" in window && Notification.permission === "granted") {
-          new Notification(msg.sender?.firstName || msg.sender?.title || "FANOGram", { body: previewOf(msg) });
+
+        // Notification : seulement si l'utilisateur l'a autorisée dans Paramètres → Notifications
+        const known = dialogsRef.current.find((d) => d.id === chatId);
+        if (!msg.out && document.hidden && "Notification" in window && Notification.permission === "granted" && shouldNotify(known)) {
+          const prefs = getPrefs();
+          const who = msg.sender?.firstName || msg.sender?.title || known?.title || "FANOGram";
+          new Notification(who, {
+            body: prefs.notifPreview ? previewOf(msg) : "Nouveau message",
+            silent: !prefs.notifSound,
+            icon: "/icon-192.png",
+          });
         }
       })
     );
@@ -175,17 +289,21 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
       })
     );
 
-    if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
     return () => {
       dead = true;
+      clearTimeout(storiesTimer);
       offs.forEach((o) => o());
     };
-  }, [refresh, loadFolders, loadArchive, loadStories]);
+  }, [refresh, refreshMe, loadFolders, loadArchive, loadStories]);
 
   const open = (d) => {
+    if (d.cached || !d.entity) {
+      showToast("Connexion en cours, patientez un instant…");
+      return;
+    }
     setActive(d);
     setDialogs((prev) =>
-      prev.map((x) => (x.id === d.id ? { ...x, unread: 0, readInboxMaxId: x.topId || x.readInboxMaxId } : x))
+      prev.map((x) => (x.id === d.id ? { ...x, unread: 0, unreadMark: false, readInboxMaxId: x.topId || x.readInboxMaxId } : x))
     );
   };
 
@@ -193,7 +311,8 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
   const openEntity = (entity) => {
     const stub = dialogFromEntity(entity, entity.self ? "Messages enregistrés" : undefined);
     const existing = dialogs.find((x) => x.id === stub.id);
-    open(existing ? { ...existing, title: stub.title } : stub);
+    setTab("chats");
+    open(existing && existing.entity ? { ...existing, title: stub.title } : stub);
   };
 
   const onChatCreated = async (id) => {
@@ -219,6 +338,7 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
         onOpen={open}
         onOpenEntity={openEntity}
         onLogout={onLogout}
+        onLock={onLock}
         folders={folders}
         archived={archived}
         onLoadArchive={loadArchive}
@@ -236,13 +356,17 @@ export default function Messenger({ onLogout, theme, onTheme, fontSize, onFontSi
       {toast && <div className="toast">{toast}</div>}
       <main className="main">
         {active ? (
-          <ChatView
-            key={active.id}
-            dialog={active}
-            dialogs={dialogs}
-            presence={presence}
-            onBack={() => setActive(null)}
-          />
+          <React.Suspense fallback={<div className="empty"><div className="spinner" /></div>}>
+            <ChatView
+              key={active.id}
+              dialog={active}
+              dialogs={dialogs}
+              presence={presence}
+              onBack={() => setActive(null)}
+              onAction={onAction}
+              onOpenEntity={openEntity}
+            />
+          </React.Suspense>
         ) : (
           <div className="empty">
             <img src="/icon.svg" alt="" className="logo" />

@@ -16,6 +16,7 @@ import {
   votePoll,
   sendLocation,
   sendContact,
+  joinChannel,
   statusText,
 } from "../telegram.js";
 import { on } from "../bus.js";
@@ -25,11 +26,14 @@ import Message from "./Message.jsx";
 import Composer from "./Composer.jsx";
 import ForwardModal from "./ForwardModal.jsx";
 import Lightbox from "./Lightbox.jsx";
-import ProfilePanel from "./ProfilePanel.jsx";
 import SearchPanel from "./SearchPanel.jsx";
+import SponsoredCard from "./SponsoredCard.jsx";
 
-export default function ChatView({ dialog, dialogs, presence, onBack }) {
+const ProfilePanel = React.lazy(() => import("./ProfilePanel.jsx"));
+
+export default function ChatView({ dialog, dialogs, presence, onBack, onAction, onOpenEntity }) {
   const entity = dialog.entity;
+  const [joined, setJoined] = useState(false);
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -395,7 +399,16 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
   if (entity.className === "User") sub = entity.bot ? "bot" : statusText(userStatus);
   const online = entity.className === "User" && userStatus?.className === "UserStatusOnline";
 
-  const canWrite = !(dialog.isChannel && !entity.creator && !entity.adminRights);
+  const canWrite = !(dialog.isChannel && !dialog.isGroup && !entity.creator && !entity.adminRights);
+  // Canal ou groupe public ouvert depuis la recherche ou une promotion, sans en être membre : bouton « Rejoindre »
+  const needsJoin = !joined && entity.className === "Channel" && entity.left === true;
+
+  async function doJoin() {
+    await guard(async () => {
+      await joinChannel(entity);
+      setJoined(true);
+    });
+  }
 
   // Messages regroupés par jour (séparateurs de date collants)
   const groups = useMemo(() => {
@@ -432,6 +445,8 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
           </button>
         </header>
 
+        {entity.bot && <SponsoredCard entity={entity} variant="bot" />}
+
         <div className="messages" ref={scrollRef} onScroll={onScroll}>
           {loadingOlder && <p className="muted pad center">Chargement…</p>}
           {noMore && !loading && <p className="muted pad center small">Début de la discussion</p>}
@@ -460,6 +475,8 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
             </div>
           ))}
           {detached && <p className="muted pad center small">Chargement des messages suivants…</p>}
+          {/* Messages sponsorisés officiels de Telegram : obligatoires dans les canaux (conditions de l'API) */}
+          {dialog.isBroadcast && !loading && <SponsoredCard entity={entity} variant="channel" />}
           <div ref={bottomRef} />
         </div>
 
@@ -471,7 +488,13 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
         {note && <div className="note bar">{note}</div>}
         {error && <div className="error bar">{error}</div>}
 
-        {canWrite ? (
+        {needsJoin ? (
+          <div className="composer join-bar">
+            <button className="primary" onClick={doJoin} disabled={busy}>
+              {busy ? "…" : dialog.isGroup ? "Rejoindre le groupe" : "Rejoindre le canal"}
+            </button>
+          </div>
+        ) : canWrite ? (
           <Composer
             draftKey={dialog.id}
             entity={entity}
@@ -496,7 +519,17 @@ export default function ChatView({ dialog, dialogs, presence, onBack }) {
         )}
       </section>
 
-      {panel === "profile" && <ProfilePanel dialog={dialog} onClose={() => setPanel(null)} onOpenImage={setLightbox} />}
+      {panel === "profile" && (
+        <React.Suspense fallback={<aside className="panel"><p className="muted pad">Chargement…</p></aside>}>
+          <ProfilePanel
+            dialog={dialog}
+            onClose={() => setPanel(null)}
+            onOpenImage={setLightbox}
+            onOpenEntity={onOpenEntity}
+            onLeave={(forAll) => onAction?.("leave", dialog, forAll)}
+          />
+        </React.Suspense>
+      )}
       {panel === "search" && (
         <SearchPanel
           dialog={dialog}

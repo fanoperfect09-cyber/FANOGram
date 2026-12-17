@@ -1,8 +1,10 @@
-import React, { useState } from "react";
-import { sendCode, signIn, signInWithPassword } from "../telegram.js";
+import React, { useEffect, useRef, useState } from "react";
+import { sendCode, signIn, signInWithPassword, signInWithQr } from "../telegram.js";
 import { humanError } from "../utils.js";
 
+// Connexion : par numéro de téléphone (code + 2FA) ou par QR code (scanné avec Telegram sur le téléphone)
 export default function Login({ onDone }) {
+  const [mode, setMode] = useState("phone"); // phone | qr
   const [step, setStep] = useState("phone"); // phone | code | password
   const [phone, setPhone] = useState("+");
   const [hash, setHash] = useState("");
@@ -57,6 +59,19 @@ export default function Login({ onDone }) {
         <p className="muted">Connectez-vous avec votre compte Telegram</p>
 
         {step === "phone" && (
+          <div className="seg flat login-modes">
+            <button type="button" className={mode === "phone" ? "on" : ""} onClick={() => setMode("phone")}>
+              Numéro
+            </button>
+            <button type="button" className={mode === "qr" ? "on" : ""} onClick={() => setMode("qr")}>
+              QR code
+            </button>
+          </div>
+        )}
+
+        {mode === "qr" && step === "phone" && <QrLogin onDone={onDone} />}
+
+        {mode === "phone" && step === "phone" && (
           <form onSubmit={submitPhone}>
             <label>Numéro de téléphone</label>
             <input
@@ -101,7 +116,86 @@ export default function Login({ onDone }) {
         )}
 
         {error && <p className="error">{error}</p>}
+
+        {/* Mention exigée par les conditions de l'API Telegram */}
+        <p className="legal">
+          FANOGram est une application <b>non officielle</b> : elle utilise l'API de Telegram et fait partie de l'écosystème
+          Telegram. Vos messages restent ceux de votre compte Telegram. FANOGram propose un abonnement Premium et la promotion
+          de canaux (publicité), et affiche les messages sponsorisés officiels de Telegram dans les canaux.
+        </p>
       </div>
+    </div>
+  );
+}
+
+// Affiche un QR code à scanner : Telegram (téléphone) → Paramètres → Appareils → Connecter un appareil
+function QrLogin({ onDone }) {
+  const [img, setImg] = useState("");
+  const [error, setError] = useState("");
+  const [needPassword, setNeedPassword] = useState(false);
+  const [password, setPassword] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const pwResolve = useRef(null);
+  const cancelled = useRef(false);
+
+  useEffect(() => {
+    cancelled.current = false;
+    setError("");
+    setImg("");
+    (async () => {
+      try {
+        const QRCode = (await import("qrcode")).default;
+        await signInWithQr({
+          isCancelled: () => cancelled.current,
+          onQr: async (link) => {
+            const url = await QRCode.toDataURL(link, { margin: 1, width: 232, errorCorrectionLevel: "M" });
+            if (!cancelled.current) setImg(url);
+          },
+          getPassword: () =>
+            new Promise((resolve) => {
+              pwResolve.current = resolve;
+              setNeedPassword(true);
+            }),
+        });
+        if (!cancelled.current) onDone();
+      } catch (e) {
+        if (!cancelled.current && !String(e?.message).includes("QR_CANCELLED")) setError(humanError(e));
+      }
+    })();
+    return () => {
+      cancelled.current = true;
+    };
+  }, [attempt]);
+
+  function sendPassword(e) {
+    e.preventDefault();
+    pwResolve.current?.(password);
+    setNeedPassword(false);
+  }
+
+  if (needPassword)
+    return (
+      <form onSubmit={sendPassword}>
+        <label>Mot de passe de vérification en deux étapes</label>
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+        <button disabled={!password}>Se connecter</button>
+      </form>
+    );
+
+  return (
+    <div className="qr-box">
+      {img ? <img src={img} alt="QR code de connexion" width="232" height="232" /> : !error && <div className="spinner" />}
+      <ol className="qr-steps">
+        <li>Ouvrez Telegram sur votre téléphone</li>
+        <li>Paramètres → Appareils → Connecter un appareil</li>
+        <li>Scannez ce code</li>
+      </ol>
+      {error && <p className="error">{error}</p>}
+      {error && (
+        <button type="button" className="link" onClick={() => setAttempt((n) => n + 1)}>
+          Réessayer
+        </button>
+      )}
     </div>
   );
 }

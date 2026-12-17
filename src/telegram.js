@@ -8,10 +8,11 @@ import { DeletedMessage } from "telegram/events/DeletedMessage";
 import { Raw } from "telegram/events/Raw";
 import { generateRandomBigInt } from "telegram/Helpers";
 import bigInt from "big-integer";
+import { getStoredSession, storeSession, wipeLocalSession } from "./security.js";
+import { idbGet, idbSet } from "./idb.js";
 
 const API_ID = Number(import.meta.env.VITE_TG_API_ID);
 const API_HASH = import.meta.env.VITE_TG_API_HASH;
-const SESSION_KEY = "fanogram.session";
 
 export const configOk = Boolean(API_ID) && Boolean(API_HASH);
 
@@ -23,17 +24,34 @@ export function getClient() {
 
 export async function createClient() {
   if (client) return client;
-  const saved = localStorage.getItem(SESSION_KEY) || "";
+  // Session lue via security.js : en clair, ou déchiffrée par le code PIN
+  const saved = getStoredSession();
   client = new TelegramClient(new StringSession(saved), API_ID, API_HASH, {
     connectionRetries: 5,
     useWSS: true,
+    // Respecte les « FLOOD_WAIT » de Telegram : on attend (jusqu'à 60 s) au lieu de réessayer en boucle
+    floodSleepThreshold: 60,
+    appVersion: "FANOGram 1.0",
   });
   await client.connect();
   return client;
 }
 
 export function saveSession() {
-  if (client) localStorage.setItem(SESSION_KEY, client.session.save());
+  if (client) return storeSession(client.session.save());
+}
+
+// Coupe la connexion en mémoire (PIN oublié : la session locale a été effacée)
+export async function resetClient() {
+  try {
+    if (client) await client.disconnect();
+  } catch {}
+  client = null;
+}
+
+// Session en cours, pour activer le code PIN (chiffrement)
+export function currentSessionString() {
+  return client ? client.session.save() : "";
 }
 
 export async function isAuthorized() {
@@ -80,11 +98,31 @@ export async function logout() {
   try {
     if (client) await client.invoke(new Api.auth.LogOut());
   } catch {}
-  localStorage.removeItem(SESSION_KEY);
+  wipeLocalSession();
   try {
     if (client) await client.disconnect();
   } catch {}
   client = null;
+}
+
+// --- Connexion par QR code : l'utilisateur scanne avec Telegram sur son téléphone ---
+// onQr(lien, expireTimestamp) est appelé à chaque nouveau QR (il change toutes les ~30 s).
+export async function signInWithQr({ onQr, getPassword, isCancelled }) {
+  const c = await createClient();
+  await c.signInUserWithQrCode(
+    { apiId: API_ID, apiHash: API_HASH },
+    {
+      qrCode: async ({ token, expires }) => {
+        if (isCancelled()) throw new Error("QR_CANCELLED");
+        onQr(`tg://login?token=${Buffer.from(token).toString("base64url")}`, expires);
+      },
+      password: async (hint) => getPassword(hint),
+      onError: async (err) => {
+        throw err;
+      },
+    }
+  );
+  await saveSession();
 }
 
 // --- Données ---
@@ -110,6 +148,9 @@ export async function getDialogs(limit = 50, folder = 0) {
     isUser: d.isUser,
     isBot: Boolean(d.entity?.bot),
     isContact: Boolean(d.entity?.contact),
+    isBroadcast: Boolean(d.isChannel && !d.isGroup), // canal (diffusion), pas un groupe
+    archived: Boolean(folder),
+    unreadMark: Boolean(d.dialog?.unreadMark), // « marqué comme non lu » à la main
     muted: (d.dialog?.notifySettings?.muteUntil || 0) > Date.now() / 1000,
     readInboxMaxId: d.dialog?.readInboxMaxId || 0, // dernier message lu : sert à trouver le premier non-lu
     topId: d.message?.id || 0,
@@ -125,11 +166,17 @@ function peerKey(p) {
   return null;
 }
 
+const rawFilters = new Map(); // id -> filtre Telegram d'origine (pour pouvoir le modifier)
+
 export async function getFolders() {
   const c = await createClient();
   const r = await c.invoke(new Api.messages.GetDialogFilters());
   const list = Array.isArray(r) ? r : r.filters || [];
   const keys = (arr) => (arr || []).map(peerKey).filter(Boolean);
+  rawFilters.clear();
+  list.forEach((f) => {
+    if (f.className === "DialogFilter" || f.className === "DialogFilterChatlist") rawFilters.set(f.id, f);
+  });
   return list
     .filter((f) => f.className === "DialogFilter" || f.className === "DialogFilterChatlist")
     .map((f) => ({
@@ -444,13 +491,23 @@ export async function loadAvatar(entity) {
   const key = `avatar_${entity.id}`;
   if (mediaCache.has(key)) return mediaCache.get(key);
   try {
+    // 1) copie gardée sur l'appareil (valable 7 jours) : évite de retélécharger toutes les photos
+    const saved = await idbGet(key);
+    if (saved?.blob && Date.now() - saved.at < 7 * 86400000) {
+      const url = URL.createObjectURL(saved.blob);
+      mediaCache.set(key, url);
+      return url;
+    }
+    // 2) sinon, téléchargement depuis Telegram
     const c = await createClient();
     const buf = await c.downloadProfilePhoto(entity, { isBig: false });
     if (!buf || !buf.length) {
       mediaCache.set(key, null);
       return null;
     }
-    const url = URL.createObjectURL(new Blob([buf], { type: "image/jpeg" }));
+    const blob = new Blob([buf], { type: "image/jpeg" });
+    idbSet(key, { blob, at: Date.now() });
+    const url = URL.createObjectURL(blob);
     mediaCache.set(key, url);
     return url;
   } catch {
@@ -588,6 +645,7 @@ export function dialogFromEntity(e, titleOverride) {
     preview: "",
     isGroup: e.className === "Chat" || (e.className === "Channel" && !!e.megagroup),
     isChannel: e.className === "Channel",
+    isBroadcast: e.className === "Channel" && !e.megagroup,
     isUser: e.className === "User",
     isBot: Boolean(e.bot),
     isContact: Boolean(e.contact),
@@ -602,6 +660,8 @@ export async function markAllRead(dialogs) {
       try {
         await c.markAsRead(d.entity);
       } catch {}
+      // petite pause entre deux demandes pour ne pas déclencher la limite anti-abus de Telegram
+      await new Promise((r) => setTimeout(r, 200));
     }
   }
 }
@@ -753,6 +813,28 @@ export async function endSession(hash) {
   await c.invoke(new Api.account.ResetAuthorization({ hash }));
 }
 
+// Termine toutes les sessions sauf celle de cet appareil
+export async function endOtherSessions() {
+  const list = await getSessions();
+  for (const s of list) {
+    if (!s.current) {
+      await endSession(s.hash);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+}
+
+// Durée d'inactivité (en jours) après laquelle Telegram ferme tout seul les sessions inutilisées
+export async function getSessionTtl() {
+  const c = await createClient();
+  const r = await c.invoke(new Api.account.GetAuthorizations());
+  return r.authorizationTtlDays;
+}
+export async function setSessionTtl(days) {
+  const c = await createClient();
+  await c.invoke(new Api.account.SetAuthorizationTTL({ authorizationTtlDays: days }));
+}
+
 // --- Création de groupes et de canaux ---
 export async function createGroup(title, users) {
   const c = await createClient();
@@ -874,4 +956,246 @@ export async function loadMediaBytes(message) {
   const buf = await c.downloadMedia(message);
   bytesCache.set(key, buf);
   return buf;
+}
+
+// ======================================================================
+//  Étape 4 : gestion des discussions (non lu, quitter, dossiers…)
+// ======================================================================
+
+export async function setUnreadMark(entity, unread) {
+  const c = await createClient();
+  const peer = await inputPeerOf(entity);
+  await c.invoke(new Api.messages.MarkDialogUnread({ peer: new Api.InputDialogPeer({ peer }), unread: Boolean(unread) }));
+}
+
+export async function markDialogRead(entity) {
+  const c = await createClient();
+  const peer = await inputPeerOf(entity);
+  try {
+    await c.invoke(new Api.messages.MarkDialogUnread({ peer: new Api.InputDialogPeer({ peer }), unread: false }));
+  } catch {}
+  await c.markAsRead(entity);
+}
+
+// seconds : 0 = réactiver, -1 = pour toujours, sinon durée en secondes
+export async function setMuteFor(entity, seconds) {
+  const c = await createClient();
+  const peer = await inputPeerOf(entity);
+  const muteUntil = seconds === 0 ? 0 : seconds < 0 ? 2147483647 : Math.floor(Date.now() / 1000) + seconds;
+  await c.invoke(
+    new Api.account.UpdateNotifySettings({
+      peer: new Api.InputNotifyPeer({ peer }),
+      settings: new Api.InputPeerNotifySettings({ muteUntil }),
+    })
+  );
+}
+
+// Quitter un groupe / un canal, ou supprimer une discussion privée (forAll : aussi chez l'autre personne)
+export async function leaveDialog(entity, forAll = false) {
+  const c = await createClient();
+  if (entity.className === "Channel") {
+    await c.invoke(new Api.channels.LeaveChannel({ channel: entity }));
+    return;
+  }
+  if (entity.className === "Chat") {
+    await c.invoke(new Api.messages.DeleteChatUser({ chatId: entity.id, userId: new Api.InputUserSelf() }));
+  }
+  const peer = await inputPeerOf(entity);
+  let more = true;
+  let guard = 0;
+  while (more && guard++ < 20) {
+    const r = await c.invoke(new Api.messages.DeleteHistory({ peer, maxId: 0, revoke: entity.className === "User" && Boolean(forAll) }));
+    more = r?.offset > 0;
+  }
+}
+
+const textWithEntities = (text) => new Api.TextWithEntities({ text, entities: [] });
+
+function rebuildFilter(f, patch) {
+  const base = {
+    id: f.id,
+    title: f.title,
+    emoticon: f.emoticon,
+    color: f.color,
+    pinnedPeers: f.pinnedPeers || [],
+    includePeers: f.includePeers || [],
+  };
+  if (f.className === "DialogFilterChatlist") return new Api.DialogFilterChatlist({ ...base, ...patch });
+  return new Api.DialogFilter({
+    ...base,
+    contacts: f.contacts,
+    nonContacts: f.nonContacts,
+    groups: f.groups,
+    broadcasts: f.broadcasts,
+    bots: f.bots,
+    excludeMuted: f.excludeMuted,
+    excludeRead: f.excludeRead,
+    excludeArchived: f.excludeArchived,
+    excludePeers: f.excludePeers || [],
+    ...patch,
+  });
+}
+
+const samePeer = (a, b) => peerKey(a) === peerKey(b) || String(a?.userId ?? a?.chatId ?? a?.channelId) === String(b?.userId ?? b?.chatId ?? b?.channelId);
+
+// Ajoute ou retire une discussion d'un dossier
+export async function setInFolder(folderId, entity, inside) {
+  const c = await createClient();
+  const f = rawFilters.get(folderId);
+  if (!f) throw new Error("Dossier introuvable.");
+  const peer = await inputPeerOf(entity);
+  const without = (arr) => (arr || []).filter((p) => !samePeer(p, peer));
+  const patch = { includePeers: without(f.includePeers), pinnedPeers: without(f.pinnedPeers) };
+  if (f.className !== "DialogFilterChatlist") patch.excludePeers = without(f.excludePeers);
+  if (inside) patch.includePeers = [...patch.includePeers, peer];
+  else if (f.className !== "DialogFilterChatlist") patch.excludePeers = [...patch.excludePeers, peer];
+  await c.invoke(new Api.messages.UpdateDialogFilter({ id: f.id, filter: rebuildFilter(f, patch) }));
+}
+
+export async function createFolder(title, entity) {
+  const c = await createClient();
+  const used = new Set([...rawFilters.keys()]);
+  let id = 2;
+  while (used.has(id)) id++;
+  const peer = entity ? [await inputPeerOf(entity)] : [];
+  await c.invoke(
+    new Api.messages.UpdateDialogFilter({
+      id,
+      filter: new Api.DialogFilter({
+        id,
+        title: textWithEntities(title),
+        pinnedPeers: [],
+        includePeers: peer,
+        excludePeers: [],
+      }),
+    })
+  );
+  return id;
+}
+
+export async function renameFolder(folderId, title) {
+  const c = await createClient();
+  const f = rawFilters.get(folderId);
+  if (!f) throw new Error("Dossier introuvable.");
+  await c.invoke(new Api.messages.UpdateDialogFilter({ id: f.id, filter: rebuildFilter(f, { title: textWithEntities(title) }) }));
+}
+
+export async function deleteFolder(folderId) {
+  const c = await createClient();
+  await c.invoke(new Api.messages.UpdateDialogFilter({ id: folderId }));
+}
+
+// ======================================================================
+//  Étape 7 : groupes et canaux (membres, invitations, nom)
+// ======================================================================
+
+export function canManage(entity) {
+  return Boolean(entity?.creator || entity?.adminRights);
+}
+
+export async function getMembers(entity, limit = 200) {
+  const c = await createClient();
+  const list = await c.getParticipants(entity, { limit });
+  return Array.from(list).map((u) => {
+    const p = u.participant;
+    const role = p?.className?.includes("Creator") ? "creator" : p?.className?.includes("Admin") ? "admin" : "member";
+    return { user: u, role };
+  });
+}
+
+export async function addMember(entity, user) {
+  const c = await createClient();
+  if (entity.className === "Channel") await c.invoke(new Api.channels.InviteToChannel({ channel: entity, users: [user] }));
+  else await c.invoke(new Api.messages.AddChatUser({ chatId: entity.id, userId: user, fwdLimit: 50 }));
+}
+
+export async function removeMember(entity, user) {
+  const c = await createClient();
+  await c.kickParticipant(entity, user);
+}
+
+export async function setAdmin(entity, user, admin) {
+  const c = await createClient();
+  if (entity.className === "Chat") {
+    await c.invoke(new Api.messages.EditChatAdmin({ chatId: entity.id, userId: user, isAdmin: Boolean(admin) }));
+    return;
+  }
+  await c.invoke(
+    new Api.channels.EditAdmin({
+      channel: entity,
+      userId: user,
+      adminRights: new Api.ChatAdminRights(
+        admin ? { changeInfo: true, postMessages: true, editMessages: true, deleteMessages: true, banUsers: true, inviteUsers: true, pinMessages: true } : {}
+      ),
+      rank: "",
+    })
+  );
+}
+
+export async function getInviteLink(entity) {
+  if (entity.username) return `https://t.me/${entity.username}`;
+  const c = await createClient();
+  const r = await c.invoke(new Api.messages.ExportChatInvite({ peer: entity }));
+  return r.link || "";
+}
+
+export async function renameChat(entity, title) {
+  const c = await createClient();
+  if (entity.className === "Channel") await c.invoke(new Api.channels.EditTitle({ channel: entity, title }));
+  else await c.invoke(new Api.messages.EditChatTitle({ chatId: entity.id, title }));
+}
+
+export async function joinChannel(entity) {
+  const c = await createClient();
+  await c.invoke(new Api.channels.JoinChannel({ channel: entity }));
+}
+
+// Retrouve un canal / groupe public par son @pseudo (pour les promotions)
+export async function resolveUsername(username) {
+  const c = await createClient();
+  return c.getEntity(String(username).replace(/^@/, ""));
+}
+
+// ======================================================================
+//  Messages sponsorisés OFFICIELS de Telegram (obligatoires pour les canaux, règle 3.3 des conditions de l'API)
+// ======================================================================
+const sponsoredCache = new Map(); // id discussion -> { at, list }
+
+export async function getSponsored(entity) {
+  const key = String(entity.id);
+  const hit = sponsoredCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.list;
+  const c = await createClient();
+  const r = await c.invoke(new Api.messages.GetSponsoredMessages({ peer: entity }));
+  const list = Array.isArray(r?.messages) ? r.messages : [];
+  sponsoredCache.set(key, { at: Date.now(), list });
+  return list;
+}
+
+export async function viewSponsored(entity, ad) {
+  try {
+    const c = await createClient();
+    await c.invoke(new Api.messages.ViewSponsoredMessage({ peer: entity, randomId: ad.randomId }));
+  } catch {}
+}
+
+export async function clickSponsored(entity, ad) {
+  try {
+    const c = await createClient();
+    await c.invoke(new Api.messages.ClickSponsoredMessage({ peer: entity, randomId: ad.randomId }));
+  } catch {}
+}
+
+// Signaler / masquer un message sponsorisé. option = octets d'une option précédente, ou vide au premier appel.
+// Renvoie { kind: "options", title, options:[{text, option}] } | { kind: "hidden" } | { kind: "reported" }
+export async function reportSponsored(entity, ad, option) {
+  const c = await createClient();
+  const r = await c.invoke(
+    new Api.messages.ReportSponsoredMessage({ peer: entity, randomId: ad.randomId, option: option || Buffer.alloc(0) })
+  );
+  if (r.className?.endsWith("ChooseOption")) {
+    return { kind: "options", title: r.title, options: (r.options || []).map((o) => ({ text: o.text, option: o.option })) };
+  }
+  if (r.className?.endsWith("AdsHidden")) return { kind: "hidden" };
+  return { kind: "reported" };
 }

@@ -2,8 +2,9 @@ import React, { useMemo, useRef } from "react";
 import Avatar from "./Avatar.jsx";
 import { Icon } from "./Icons.jsx";
 import { ago, formatTime } from "../utils.js";
+import PromoSection from "./PromoSection.jsx";
 
-export default function NewsTab({ me, groups, loading, dialogs, onOpenStory, onPickFile, onOpenDialog }) {
+export default function NewsTab({ me, groups, loading, dialogs, onOpenStory, onPickFile, onOpenDialog, onOpenEntity, onToast }) {
   const fileRef = useRef(null);
   const mineIdx = groups.findIndex((g) => g.mine);
   const mine = mineIdx >= 0 ? groups[mineIdx] : null;
@@ -63,6 +64,8 @@ export default function NewsTab({ me, groups, loading, dialogs, onOpenStory, onP
           </button>
         )
       )}
+
+      <PromoSection onOpenEntity={onOpenEntity} onToast={onToast} />
 
       <h3 className="sec">Actualités des canaux</h3>
       {!channels.length && <p className="muted pad small">Abonnez-vous à des canaux pour voir leurs actualités ici.</p>}

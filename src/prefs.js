@@ -1,0 +1,72 @@
+// Préférences de l'utilisateur (stockées sur l'appareil) : notifications, langue, couleur d'accent…
+import { useEffect, useState } from "react";
+
+const KEY = "fanogram.prefs";
+const DEFAULTS = {
+  notifPrivate: true, // messages privés
+  notifGroups: true, // groupes
+  notifChannels: false, // canaux (souvent très nombreux)
+  notifPreview: true, // afficher le texte du message
+  notifSound: true,
+  lang: "fr",
+  accent: "blue", // couleurs d'accent : réservées à Premium sauf « blue »
+};
+
+const listeners = new Set();
+let cache = null;
+
+function load() {
+  if (cache) return cache;
+  try {
+    cache = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+  } catch {
+    cache = { ...DEFAULTS };
+  }
+  return cache;
+}
+
+export function getPrefs() {
+  return load();
+}
+
+export function setPref(name, value) {
+  cache = { ...load(), [name]: value };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(cache));
+  } catch {}
+  listeners.forEach((fn) => fn(cache));
+}
+
+export function usePrefs() {
+  const [p, setP] = useState(load);
+  useEffect(() => {
+    listeners.add(setP);
+    return () => listeners.delete(setP);
+  }, []);
+  return p;
+}
+
+// Faut-il afficher une notification pour cette discussion ?
+export function shouldNotify(dialog) {
+  const p = load();
+  if (dialog?.muted) return false;
+  if (dialog?.isChannel && !dialog?.isGroup) return p.notifChannels;
+  if (dialog?.isGroup) return p.notifGroups;
+  return p.notifPrivate;
+}
+
+export const ACCENTS = [
+  { k: "blue", label: "Bleu", color: "#2a6df4", dark: "#1f56d6", premium: false },
+  { k: "green", label: "Vert", color: "#1f9d55", dark: "#177a42", premium: true },
+  { k: "violet", label: "Violet", color: "#7c4dff", dark: "#5f35d6", premium: true },
+  { k: "orange", label: "Orange", color: "#f08a00", dark: "#c76f00", premium: true },
+  { k: "rose", label: "Rose", color: "#e0457b", dark: "#b8325f", premium: true },
+  { k: "teal", label: "Turquoise", color: "#0e9aa7", dark: "#0b7a84", premium: true },
+];
+
+export function applyAccent(key) {
+  const a = ACCENTS.find((x) => x.k === key) || ACCENTS[0];
+  const root = document.documentElement;
+  root.style.setProperty("--blue", a.color);
+  root.style.setProperty("--blue-dark", a.dark);
+}
