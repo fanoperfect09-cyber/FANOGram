@@ -44,3 +44,17 @@ Messages vocaux, réponses/transferts, recherche dans les messages, application 
 
 La session Telegram est stockée dans le navigateur (localStorage). Elle donne accès à votre compte : utilisez l'application uniquement sur vos appareils.
 Respectez aussi les conditions d'utilisation de l'API Telegram (https://core.telegram.org/api/terms).
+
+---
+
+## Version 1.1 — nouveautés (étapes 4 à 11)
+
+- Discussions : épingler, sourdine, lu/non lu, archiver, dossiers, quitter/supprimer.
+- Groupes et canaux : lien d'invitation, ajout/retrait de membres, administrateurs, renommer.
+- Connexion par QR code ; code PIN (session chiffrée) ; verrouillage automatique ; appareils connectés.
+- Notifications réglables, tailles de texte, couleurs d'accentuation (Premium).
+- Premium et « Promouvoir un canal » : interface prête, **paiement désactivé** → voir `PAIEMENTS.md`.
+- Conformité Telegram : messages sponsorisés officiels affichés, mentions « non officiel / utilise l'API Telegram ».
+- Chargement plus rapide : cache local, chargement progressif.
+
+Important : `.env` doit contenir `VITE_TG_API_ID` et `VITE_TG_API_HASH` (voir `.env.example`).

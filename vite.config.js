@@ -12,5 +12,17 @@ export default defineConfig({
   ],
   build: {
     chunkSizeWarningLimit: 1500,
+    rollupOptions: {
+      output: {
+        // On sépare les grosses bibliothèques : le navigateur les met en cache séparément
+        // et l'écran de connexion s'affiche sans attendre tout le reste.
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("/react/") || id.includes("/react-dom/") || id.includes("/scheduler/")) return "react";
+          if (id.includes("/telegram/")) return "telegram";
+          return undefined;
+        },
+      },
+    },
   },
 });
