@@ -70,3 +70,6 @@ Important : `.env` doit contenir `VITE_TG_API_ID` et `VITE_TG_API_HASH` (voir `.
 - **Prix en euro et en FCFA** (devise automatique selon le pays, modifiable dans Réglages → Langue).
 
 Voir NOTES-V1.2.md pour ce qui n'est pas encore fait (appels, etc.).
+## v1.4 (Android signé, identité visuelle, message vidéo rond)
+
+Voir `NOTES-V1.4.md`, `ANDROID.md`, `docs/CONFORMITE-TELEGRAM.md` et `docs/PLAY-STORE.md`.

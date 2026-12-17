@@ -1,0 +1,13 @@
+{
+  "appId": "com.fanogram.app",
+  "appName": "FANOGram",
+  "webDir": "dist",
+  "backgroundColor": "#0b1030",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 800, "launchAutoHide": true, "backgroundColor": "#0b1030", "showSpinner": false },
+    "Keyboard": { "resize": "body", "resizeOnFullScreen": true },
+    "StatusBar": { "style": "DARK", "backgroundColor": "#0b1030" }
+  }
+}
