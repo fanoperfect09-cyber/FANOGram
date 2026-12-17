@@ -16,14 +16,19 @@ petite base (Vercel KV, Supabase ou Upstash Redis).
 
 ## Tarifs actuels (modifiables dans `src/plans.js`)
 
-| Offre | Durée | Prix (FCFA) |
-|---|---|---|
-| Premium 1 mois | 30 j | 1 500 |
-| Premium 3 mois | 90 j | 3 900 (−13 %) |
-| Premium 1 an | 365 j | 12 000 (−33 %) |
-| Pub « Se faire connaître » | 7 j | 2 500 |
-| Pub « Gagner des abonnés » | 15 j | 6 000 |
-| Pub « Dominer sa catégorie » | 30 j | 15 000 |
+| Offre | Durée | FCFA | Euro |
+|---|---|---|---|
+| Premium 1 mois | 30 j | 1 500 | 2,49 € |
+| Premium 3 mois | 90 j | 3 600 (−20 %) | 5,99 € |
+| Premium 1 an | 365 j | 12 000 (−33 %) | 19,99 € |
+| Pub « Se faire connaître » | 7 j | 2 500 | 3,99 € |
+| Pub « Gagner des abonnés » | 15 j | 6 000 | 8,99 € |
+| Pub « Dominer sa catégorie » | 30 j | 15 000 | 22,99 € |
+
+La devise affichée est automatique (FCFA en Afrique de l'Ouest/centrale, euro ailleurs) et modifiable dans
+Réglages → Langue. La commande envoyée au serveur contient `price` (FCFA), `eur` et `currency`
+(`"EUR"` ou `"XOF"`) : le serveur doit **refaire le calcul lui-même** à partir de `planId` et ne jamais
+faire confiance au montant reçu du navigateur.
 
 Pas de renouvellement automatique : chaque achat donne une durée fixe.
 

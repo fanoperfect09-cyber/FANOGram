@@ -58,3 +58,15 @@ Respectez aussi les conditions d'utilisation de l'API Telegram (https://core.tel
 - Chargement plus rapide : cache local, chargement progressif.
 
 Important : `.env` doit contenir `VITE_TG_API_ID` et `VITE_TG_API_HASH` (voir `.env.example`).
+
+---
+
+## Version 1.2 — nouveautés
+
+- **Messages vocaux** au vrai format Telegram (Opus dans Ogg) : ils arrivent comme des vocaux, plus comme des fichiers. Forme d'onde, vitesse 1x/1,5x/2x.
+- **Envoi de photos, vidéos et fichiers** corrigé : aperçu avant envoi, légende, albums, photos compressées, vidéos lisibles sans téléchargement, collage d'image (Ctrl+V).
+- **Lecteur** corrigé pour Android (lecture lancée au toucher, plus de blocage de la lecture automatique).
+- **Français / English** : Réglages → Langue. Première ouverture : langue du navigateur.
+- **Prix en euro et en FCFA** (devise automatique selon le pays, modifiable dans Réglages → Langue).
+
+Voir NOTES-V1.2.md pour ce qui n'est pas encore fait (appels, etc.).
